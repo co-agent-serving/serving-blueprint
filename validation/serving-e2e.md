@@ -15,6 +15,11 @@ tags: ["serving", "benchmark", "ttft", "tpot", "accuracy", "delivery"]
 
 Host profile、device timing、kernel/PMU 和 dataset score 分别记录。局部 operator 加速需要回到完整 serving 请求重新测量，不能直接写成 TTFT/TPOT 收益。
 
+数据集分数必须通过实际部署 API 的完整请求/响应链评测，绑定同一服务制品、
+输入处理、sampling 和评分器。按[分层精度与数据集评测](accuracy-evaluation.md#serving-端到端数据集评分)
+记录固定子集及完整数据集分数、完成率、失败/截断和 baseline 差值；离线模型
+成绩、短生成或性能 benchmark 成功不能替代 serving 数据集质量门禁。
+
 ## Serving 性能测评验收
 
 Serving benchmark 还必须冻结并记录：

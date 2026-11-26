@@ -6,6 +6,6 @@
 
 - [PyPTO 优化验收](pypto-optimization.md)
 - [Serving 端到端验收](serving-e2e.md)
-- [正确性和数据集评测](accuracy-evaluation.md)
+- [模型到 Serving 的分层精度与数据集评测](accuracy-evaluation.md)
 
 Serving 性能测评的合同、有效性、指标和验收规则并入 [Serving 端到端验收](serving-e2e.md)。
