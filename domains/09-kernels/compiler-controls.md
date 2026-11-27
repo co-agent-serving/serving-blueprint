@@ -19,6 +19,8 @@ tags: ['kernels', 'compiler', 'passes', 'controls']
 
 复制原始 compile config，只打开回答当前问题所需的 pass dump、memory report 或 DFX。按 pass name 比较 IR、allocation、copy、event、launch 和最终 native code。
 
+需要确认首次发生变化的 Pass 时，沿用原有 JIT 配置生成显式快照。示例见 [PyPTO 逐 Pass 检查](../../implementations/pypto/optimization-entry.md#逐-pass-检查-ir)。
+
 ## 候选动作和实验设计
 
 建立 baseline/candidate 的 artifact manifest，确认实际 source、config、cache、output dir 和 build result。每个 dump 必须说明它改变了哪些执行条件，不能把诊断 compile 当正式时间。

@@ -17,6 +17,8 @@ tags: ["kernel", "critical-path", "task", "pmu", "simulator"]
 
 先读 compile report、正确性输出和正式 benchmark，再读 device swimlane、任务 start/end、FIN、dispatch、core placement、依赖、memory report 和 PMU。需要单 kernel 机制解释时再使用生成 IR、native code、simulator 或单次 device probe。
 
+需要把任务耗时归因到关键路径时，按相同入口采集任务起止与依赖图，逐 rank 核对记录完整性。采集和判读步骤见 [Runtime DFX](../implementations/runtime-simpler/dfx-tools.md#芯片泳道与依赖图)。
+
 ## 必须区分
 
 - task duration sum、per-core union 和 complete device entry。
