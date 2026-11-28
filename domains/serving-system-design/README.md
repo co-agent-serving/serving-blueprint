@@ -1,28 +1,35 @@
 # Serving System Design
 
-本领域描述模型服务的接口、状态、调度、缓存、采样、拓扑和交付合同。它帮助 Agent 从服务症状选择候选机制，并绑定到可验证的请求、状态和资源证据。
+本目录保存 LLM 推理服务的通用系统设计方法。它描述服务合同、请求生命周期、API、调度、内存、缓存、测量和交付边界，适用于不同 serving engine 和硬件平台。
 
-## 先冻结的事实
+## Agent 使用顺序
 
-- 模型、权重、tokenizer、runtime、设备和拓扑
-- 普通/流式 API、sampling、EOS、停止、取消和错误
-- execution batch、HTTP 并发、在途请求和有效 batch
-- unified 或 separate P/D 模式
-- KV、prefix、递归、卷积和 speculative state 的所有权与生命周期
-- TTFT、TPOT、ITL、吞吐、goodput、容量和资源目标
+```text
+冻结服务合同
+→ 识别请求/调度/资源症状
+→ 选择本目录对应机制
+→ 读取 pypto-serving-design 的实现边界
+→ 用 validation/performance 做同合同测量
+```
 
-## 主要卡片
+## 知识分区
 
-- `../../domains/03-scheduling/continuous-batching.md`
-- `../../domains/03-scheduling/prefill-budget.md`
-- `../../domains/04-runtime/host-device-overlap.md`
-- `../../domains/06-state/paged-kv.md`
-- `../../domains/06-state/prefix-state-budget.md`
-- `../../domains/07-model-execution/device-sampling.md`
-- `../../domains/11-distributed/pd-balance.md`
-- `../../diagnostics/pypto-serving-profiling.md`
-- `../../diagnostics/state-maintenance.md`
+- `measurement/` 保存测量合同、关键路径、成本下界和 profiling 证据。
+- `api-output/` 保存 HTTP/SSE、增量输出、tokenization、结构化输出、响应缓存和 backpressure。
+- `scheduling/` 保存 continuous batching、prefill budget、admission 和 deadline fairness。
+- `memory/` 保存 buffer lifetime、memory pooling、硬件容量、metadata 和传输重叠。
+- `delivery/` 保存 artifact identity、平台健康、warmup/cache 和 weight loading。
 
-## 验证
+## 设计合同
 
-服务候选必须回到原始请求合同，覆盖状态、边界、资源、错误和正式 clean benchmark。理论缓存命中、单次计时和 Host wait 不能替代完整服务证据。
+每个服务设计必须明确模型、权重、tokenizer、请求 API、普通/流式输出、sampling、EOS、停止、取消、并发、到达率、prefix reuse、chunk、拓扑和资源预算。
+
+execution batch、HTTP 并发、在途请求、verification 行、DP replica 和编译 bucket 分别记录。Host 时间、whole-graph device 时间、kernel/PMU 时间和理论估算分别标注。
+
+## 关联目录
+
+- `../pypto-serving-design/` 负责 PyPTO Serving runtime、状态和分布式实现边界。
+- `../model-specific/` 负责模型结构、attention、MoE、量化和 speculative execution。
+- `../pypto-kernel-optimization/` 负责 PyPTO DSL 和算子优化。
+- `../../diagnostics/` 负责把现象转成可证伪的瓶颈假设。
+- `../../validation/performance/` 负责性能合同和 benchmark 方法。

@@ -27,8 +27,7 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 - `diagnostics/` 把现象转换为可验证的瓶颈假设。
 - `domains/` 保存 serving system design 和 PyPTO kernel optimization 知识。
 - `references/engines/` 保存 vLLM、vLLM-Ascend、SGLang、TensorRT-LLM 和 pypto-serving 的固定源码参考。
-- `agents/skills/` 保存通用 Agent 操作技能。
-- `validation/` 保存输入、正确性、性能、profiling 和交付检查。
+- `validation/` 保存输入、正确性、性能、profiling 和交付检查，Serving Benchmark 资料位于 `validation/performance/serving-benchmark/`。
 - `feedback/` 保存单次尝试过程。
 - `experiments/` 保存经过审阅的可复用经验。
 

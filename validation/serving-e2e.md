@@ -41,4 +41,4 @@ P/D 混合部署的验收应覆盖同一资源池中的 Prefill/Decode 竞争、
 | P90 interactivity | `1000 / P90(ITL_ms)` |
 | output throughput per chip | 输出吞吐除以同一合同的芯片数 |
 
-正式通过要求同时满足 correctness、有效性、性能、资源和复现门禁。只看成功请求平均值、只看理论缓存命中、使用诊断插桩成绩或用固定长度代理替代 AgentX 会话树，均不能作为正式通过证据。详细阶段资料见 [Serving Benchmark 参考资料](../references/serving-benchmark/README.md)。
+正式通过要求同时满足 correctness、有效性、性能、资源和复现门禁。只看成功请求平均值、只看理论缓存命中、使用诊断插桩成绩或用固定长度代理替代 AgentX 会话树，均不能作为正式通过证据。详细阶段资料见 [Serving Benchmark 资料](performance/serving-benchmark/README.md)。

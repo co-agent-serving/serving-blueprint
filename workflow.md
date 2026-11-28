@@ -49,13 +49,12 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 
 ## 知识读取顺序
 
-1. 读取 `agents/skills/` 中与当前阶段匹配的通用技能。
-2. 读取当前场景的 `workflow.md`。
-3. 从 `diagnostics/` 选择对应症状的诊断。
-4. 从 `domains/serving-system-design/` 或 `domains/pypto-kernel-optimization/` 选择机制。
-5. 读取 `implementations/` 中与真实 runtime 和模型结构匹配的实现说明。
-6. 读取 `references/engines/` 中对应引擎的源码地图和固定版本源码。
-7. 使用 `validation/` 的脚本和合同完成检查。
+1. 读取当前场景的 `workflow.md`。
+2. 从 `diagnostics/` 选择对应症状的诊断。
+3. 从 `domains/serving-system-design/`、`domains/pypto-serving-design/`、`domains/model-specific/` 或 `domains/pypto-kernel-optimization/` 选择机制。
+4. 读取 `implementations/` 中与真实 runtime 和模型结构匹配的实现说明。
+5. 读取 `references/engines/` 中对应引擎的源码地图和固定版本源码。
+6. 使用 `validation/` 的脚本和合同完成检查。
 
 只读取当前阶段和直接依赖，避免一次性加载所有方法。
 
