@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "source-reviewed"
 reviewed_on: "2026-11-21"
 owner_role: "serving-optimization-maintainers"
-related: ["ref-serving-benchmark-fixed", "diag-serving-benchmark", "diag-decode-idle", "opt-host-device-overlap"]
+related: ["ref-serving-benchmark-fixed", "diag-serving-benchmark", "diag-decode-idle"]
 sources: ["https://github.com/SemiAnalysisAI/agentx-harness"]
 tags: ["fixed-length", "decode", "tail-latency"]
 ---

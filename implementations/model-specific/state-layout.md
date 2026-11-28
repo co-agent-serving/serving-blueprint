@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "hypothesis"
 reviewed_on: "2026-11-05"
 owner_role: "serving-optimization-maintainers"
-related: ["chain-state-churn", "opt-stable-state-slots", "impl-async-dispatch", "wf-device-plan"]
+related: ["chain-state-churn", "impl-async-dispatch", "wf-device-plan"]
 sources: []
 tags: ["state", "abi", "slot", "generation", "pypto"]
 ---
