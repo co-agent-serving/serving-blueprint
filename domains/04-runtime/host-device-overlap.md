@@ -55,7 +55,7 @@ mutable args 在完成前不得覆盖；请求集合和映射按 step 快照固�
 ## 组合与证据
 
 可与持久 metadata、稳定 state slot 组合，但需分别隔离和组合复验。设备 early dispatch 属于另一层，不能作为 Host overlap 生效证据。
-[实施](../../implementations/runtime-simpler/async-dispatch.md)；[完整链路](../../workflows/chains/decode-pipeline.md)。
+[实施](../../implementations/runtime-simpler/async-dispatch.md)；[完整链路](../../scenarios/serving-optimization/patterns/decode-pipeline.md)。
 本卡内容已完整，接口事实为静态审阅；没有本库实测性能结论。
 
 ## Forked L3 的共享内存前提

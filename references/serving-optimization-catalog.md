@@ -88,6 +88,6 @@ AISBench 只负责对 endpoint 发请求和评分。安装和配置固定 AISBen
 ## 关联资料
 
 - 场景和诊断优先读取 `scenarios/serving-optimization/`、`diagnostics/` 和 `domains/03-scheduling/`、`domains/04-runtime/`、`domains/05-memory/`、`domains/06-state/`。
-- 服务验收读取 `workflows/model-serving-lifecycle.md` 和 `workflows/baseline-acceptance.md`。
+- 服务验收读取 `workflow.md` 和 `scenarios/serving-optimization/workflow.md`。
 - trace 格式和比较记录读取 [测量与 profiling 合同](measurement-and-profiling.md)。
 - 需要 operator 级变化时转到 [Kernel 优化方法目录](kernel-optimization-catalog.md)。

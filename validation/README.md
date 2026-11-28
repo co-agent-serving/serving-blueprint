@@ -1,11 +1,26 @@
 # 验证
 
-本目录定义正确性、性能、兼容性和交付验收所需的证据。
+本目录提供 serving spec、正确性、性能、profiling 和交付检查。真实模型、权重、runtime 和设备通过 `TASK_INPUT` 或命令行参数传入。
 
-验证规则应区分源码检查、reference 对照、设备正确性、正式性能和独立复现。
+## 验证顺序
 
-- [PyPTO 优化验收](pypto-optimization.md)
-- [Serving 端到端验收](serving-e2e.md)
-- [正确性和数据集评测](accuracy-evaluation.md)
+```text
+spec 和外部资源预检
+→ smoke correctness
+→ 状态和请求生命周期
+→ baseline/对照
+→ profiling 结构检查
+→ clean performance
+→ accuracy
+→ 独立部署
+```
 
-Serving 性能测评的合同、有效性、指标和验收规则并入 [Serving 端到端验收](serving-e2e.md)。
+诊断插桩不能用于正式性能成绩。所有正式结论绑定同一最终制品和输入合同。
+
+## 目录
+
+- `accuracy/` 保存准确率执行和比较入口。
+- `performance/` 保存 benchmark 合同和 vLLM-Ascend 对照说明。
+- `profiling/` 保存 trace 结构检查入口。
+- `validation/scripts/` 保存 trace 和 JSON 处理工具。
+- `tests/` 保存 CPU 可运行的合同和结构测试。

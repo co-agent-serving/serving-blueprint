@@ -36,7 +36,7 @@
 
 Host STRACE parser 需要确认字段、单位、clock、PID、TID、name、timestamp、duration、invocation 和 handle。`clk=dev` 不能直接混入 Host view。每个实际 rank 都要有覆盖，缺失记录标记 unknown，不能填零。
 
-使用 `scripts/render_serving_strace.py` 合并 serving Chrome trace 与 native Host STRACE，使用 `scripts/trace_tools.py` 检查类别、时钟、关联字段、rank coverage、capture loss 和 recorder close。工具输出的 `analysis_ready` 只表示结构检查通过，不能表示正式性能通过。
+使用 `validation/scripts/render_serving_strace.py` 合并 serving Chrome trace 与 native Host STRACE，使用 `validation/scripts/trace_tools.py` 检查类别、时钟、关联字段、rank coverage、capture loss 和 recorder close。工具输出的 `analysis_ready` 只表示结构检查通过，不能表示正式性能通过。
 
 ## 选择 profiling 层级
 
@@ -55,4 +55,4 @@ Host STRACE parser 需要确认字段、单位、clock、PID、TID、name、time
 
 ## 便携 JSON 比较记录
 
-`scripts/compare_results.py` 接受每个 case 一条记录，记录 `source`、`comparison`、`validation` 和 `samples_us`。comparison 至少包含 workload、reference、acceptance、platform、device、toolchain、metric、unit、warmup 和 cache policy。脚本拒绝 case 集合不一致、样本数不一致、比较上下文不同、无效数字和 validation failure。
+`validation/scripts/compare_results.py` 接受每个 case 一条记录，记录 `source`、`comparison`、`validation` 和 `samples_us`。comparison 至少包含 workload、reference、acceptance、platform、device、toolchain、metric、unit、warmup 和 cache policy。脚本拒绝 case 集合不一致、样本数不一致、比较上下文不同、无效数字和 validation failure。

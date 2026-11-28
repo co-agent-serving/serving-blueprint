@@ -6,7 +6,7 @@ evidence_level: "source-reviewed"
 reviewed_on: "2026-11-12"
 owner_role: "serving-optimization-maintainers"
 related: ["diag-host-api", "diag-decode-idle", "diag-device-path", "impl-dfx", "exp-qwen3-14b-chain-smoke"]
-sources: ["skills/pypto-serving-e2e-profiling/SKILL.md"]
+sources: []
 tags: ["profiling", "cross-layer"]
 ---
 

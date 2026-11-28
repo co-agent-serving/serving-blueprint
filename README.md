@@ -1,32 +1,50 @@
 # Serving Blueprint
 
-Serving Blueprint 是面向 PyPTO Serving 的知识与流程骨架，帮助 Agent 根据模型、负载和观测证据完成生成、迁移、部署、诊断、优化、对比、升级和交付。
+Serving Blueprint 是面向 PyPTO Serving 生成、迁移、部署、诊断、优化、对比、升级和交付的 Task、知识和证据仓库。
 
-仓库根目录的 `SKILL.md` 是统一 Agent 入口。它通过场景、诊断、优化领域、实现指导、工作流和验证规则路由任务。具体优化卡、实现细节、模型接入说明和实验案例按对应目录维护。
+## Agent 入口
 
-## 开始阅读
+根目录 `workflow.md` 是 Task 的唯一路由入口。用户输入模板是 `serving_spec.yaml`，任务目标是 `goal.md`，Infra Playground 的构建合同是 `workspace.yaml` 和 `contract.json`。
 
-1. 读取根目录 [SKILL.md](SKILL.md) 和本文件。
-2. 阅读 [架构说明](docs/architecture.md)。
-3. 根据任务进入 [场景索引](docs/scenario-index.md)。
-4. 阅读场景对应的诊断、优化领域、实现、工作流和验证说明。
-5. 使用反馈目录记录具体尝试，并将经过整理的结果沉淀到 experiments。
+构建后的 Workspace 会把本仓作为 `modules/serving-blueprint` 使用。Blueprint 不会安装到 `.agents/skills/`。Agent 从 `.agents/task/workflow.md` 开始，再按工作流读取 `modules/serving-blueprint/` 中的场景、领域、参考和验证资料。
 
-Serving 性能测评属于已有代码优化场景的 benchmark 子路径，从 [Serving Benchmark 诊断](diagnostics/serving-benchmark.md) 和 [Serving Benchmark 工作流](workflows/serving-benchmark.md) 开始；按五个阶段读取 `references/serving-benchmark/` 中的对应资料。
+## Task 输入
+
+复制 `serving_spec.yaml` 到 Workspace 外部的任务输入路径，填写真实模型、权重、tokenizer、runtime、设备和交付信息。
+
+```bash
+mkdir -p .gp
+cp .agents/task/serving_spec.yaml .gp/task-input.yaml
+export TASK_INPUT="$PWD/.gp/task-input.yaml"
+```
+
+模型权重和运行环境由输入 YAML 指定，保持在仓库和 Workspace 外部。
 
 ## 目录
 
-- [场景](scenarios/README.md)：从任务目标选择入口。
-- [诊断](diagnostics/README.md)：记录症状、瓶颈和观测方法。
-- [优化领域](domains/README.md)：存放优化卡片。
-- [实现指导](implementations/README.md)：描述 PyPTO、runtime、CANN、编译和 kernel 等技术实现。
-- [工作流](workflows/README.md)：串联多个步骤和目录。
-- [Serving Benchmark 工作流](workflows/serving-benchmark.md)：组织固定长度验证、AgentX 轨迹测评、分析和验收。
-- [验证](validation/README.md)：定义正确性、性能和交付验收。
-- [反馈](feedback/README.md)：记录一次尝试的过程和决定。
-- [案例](experiments/README.md)：保存经过整理的实际案例。
-- [Skill 资源](references/measurement-and-profiling.md)：提供 Agent 按需读取的方法资料。
+- `workflow.md` 规定主流程和阶段门禁。
+- `scenarios/` 按任务目标提供具体 workflow。
+- `diagnostics/` 把现象转换为可验证的瓶颈假设。
+- `domains/` 保存 serving system design 和 PyPTO kernel optimization 知识。
+- `references/engines/` 保存 vLLM、vLLM-Ascend、SGLang、TensorRT-LLM 和 pypto-serving 的固定源码参考。
+- `agents/skills/` 保存通用 Agent 操作技能。
+- `validation/` 保存输入、正确性、性能、profiling 和交付检查。
+- `feedback/` 保存单次尝试过程。
+- `experiments/` 保存经过审阅的可复用经验。
 
-## 首版本边界
+## Infra Playground
 
-当前仓提供 Agent 路由、领域知识、流程和证据工具，不预置模型代码、权重、外部 submodule 或设备执行环境。
+在 Infra Playground 根目录使用外部 Task 源构建：
+
+```bash
+python3 playground build \
+  --task-dir /absolute/path/to/serving-blueprint \
+  --name model-to-pypto-serving \
+  --setup
+```
+
+生成的 Workspace 会提供 `.agents/task/goal.md`、`.agents/task/workflow.md`、`.agents/task/serving_spec.yaml`、`modules/serving-blueprint/` 和声明的运行时 Modules。
+
+## 内容和证据规则
+
+每个方法说明适用条件、输入、动作、代价、验证和证据边界。失败、无收益、不适用和未完成的尝试都可以保存。历史结果不能直接升级为通用结论，设备验证必须绑定实际模型、负载、runtime 和设备。

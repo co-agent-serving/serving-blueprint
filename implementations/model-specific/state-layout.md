@@ -64,7 +64,7 @@ READY/IN_FLIGHT → RETIRING → [全部访问排空] → RESETTING → FREE
 
 元数据租约样例 展示 generation、在途计数和 retiring 的保守规则，未分配或运行设备状态，不是完整 allocator。
 本轮仅 AST 与库关系检查。正式设备验证阶段需故意延迟完成、跨代复用、不同长度、取消、prefix/回滚及边界状态真机验收。
-[完整链路](../../workflows/chains/state-churn.md) 定义接受/拒绝与回退要求。
+[完整链路](../../scenarios/serving-optimization/patterns/state-churn.md) 定义接受/拒绝与回退要求。
 
 
 ## 原状态寻址能力节点的合并说明

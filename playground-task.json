@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "model-to-pypto-serving",
+  "task_files": [
+    "README.md",
+    "goal.md",
+    "workflow.md",
+    "serving_spec.yaml",
+    "contract.json"
+  ]
+}
