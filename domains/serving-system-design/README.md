@@ -1,35 +1,71 @@
 # Serving System Design
 
-本目录保存 LLM 推理服务的通用系统设计方法。它描述服务合同、请求生命周期、API、调度、内存、缓存、测量和交付边界，适用于不同 serving engine 和硬件平台。
+本目录描述通用的生成式推理服务系统。它从请求为什么需要被处理开始，推导出接口、状态、调度、执行、内存、并行和服务特性的设计约束。
 
-## Agent 使用顺序
+文档面向需要设计、实现、迁移或诊断推理服务的 agent。内容只依赖以下事实。
+
+- 请求携带输入和生成约束。
+- 模型执行需要反复读取权重，并为已生成的上下文保留中间状态。
+- 一次生成由多个有顺序的推理步组成。
+- 服务需要在有限的计算、内存和通信预算内接纳多个请求。
+- 客户端需要可观察、可取消、可重试的结果。
+
+这里的“通用”表示设计可以适配不同模型、执行后端和硬件。模型结构带来的特殊状态放在 `model-specific/`，具体 runtime 的模块边界放在 `pypto-serving-design/`。算子优化流程见 [Kernel 优化技能](../../skills/opt-pypto-kernel/SKILL.md)。
+
+## 从第一性原理建立系统
+
+推理服务首先要保证一个请求从输入到输出形成闭环。
 
 ```text
-冻结服务合同
-→ 识别请求/调度/资源症状
-→ 选择本目录对应机制
-→ 读取 pypto-serving-design 的实现边界
-→ 用 validation/performance 做同合同测量
+外部请求
+  → 解析和校验
+  → 输入标准化与 tokenize
+  → 请求进入可调度状态
+  → 分配执行资源
+  → prefill 建立上下文状态
+  → decode 逐步生成 token
+  → 采样、detokenize、流式传输
+  → 完成、取消或失败
 ```
 
-## 知识分区
+这个闭环产生四类必须被明确管理的状态。
 
-- `measurement/` 保存测量合同、关键路径、成本下界和 profiling 证据。
-- `api-output/` 保存 HTTP/SSE、增量输出、tokenization、结构化输出、响应缓存和 backpressure。
-- `scheduling/` 保存 continuous batching、prefill budget、admission 和 deadline fairness。
-- `memory/` 保存 buffer lifetime、memory pooling、硬件容量、metadata 和传输重叠。
-- `delivery/` 保存 artifact identity、平台健康、warmup/cache 和 weight loading。
+| 状态类别 | 核心问题 |
+| --- | --- |
+| 请求状态 | 请求处于排队、执行、暂停、完成、取消还是失败 |
+| 生成状态 | 已有多少输入和输出 token，下一步需要什么计算 |
+| 资源状态 | 使用了哪些 KV cache block、执行槽位和通信资源 |
+| 客户端状态 | 已经发送了哪些事件，客户端是否仍然接收结果 |
 
-## 设计合同
+系统设计要维持以下不变量。
 
-每个服务设计必须明确模型、权重、tokenizer、请求 API、普通/流式输出、sampling、EOS、停止、取消、并发、到达率、prefix reuse、chunk、拓扑和资源预算。
+1. 每个可执行请求都有唯一身份和明确的 token 状态。
+2. 调度器只把资源已经预留的请求交给执行器。
+3. 一次执行提交的 batch 元数据和实际输入保持一致。
+4. 一个 token 只能被提交、采样和发送一次。
+5. 请求结束、取消或失败后，其独占资源最终会释放。
+6. 已复用的前缀只在请求语义和执行配置完全兼容时生效。
+7. 指标的时间范围、计数单位和聚合边界明确可复算。
 
-execution batch、HTTP 并发、在途请求、verification 行、DP replica 和编译 bucket 分别记录。Host 时间、whole-graph device 时间、kernel/PMU 时间和理论估算分别标注。
+## 阅读顺序
 
-## 关联目录
+- 设计整体模块和数据流时，先读 `architecture/overview.md`。
+- 确定接口和客户端可见行为时，读 `architecture/api.md` 和 `architecture/request-lifecycle.md`。
+- 设计 generation loop 时，按 `architecture/llm-engine.md`、`architecture/scheduler.md`、`architecture/model-runner.md`、`architecture/sampler.md` 阅读。
+- 遇到显存容量、KV cache 或前缀复用问题时，读 `memory/` 下的相关文档。
+- 遇到多副本、张量切分、专家通信或上下文切分时，读 `parallelism/` 下的相关文档。
+- 设计吞吐和延迟特性时，读 `serving/` 下的相关文档，并回到请求生命周期检查状态和资源影响。
 
-- `../pypto-serving-design/` 负责 PyPTO Serving runtime、状态和分布式实现边界。
-- `../model-specific/` 负责模型结构、attention、MoE、量化和 speculative execution。
-- `../pypto-kernel-optimization/` 负责 PyPTO DSL 和算子优化。
-- `../../diagnostics/` 负责把现象转成可证伪的瓶颈假设。
-- `../../validation/performance/` 负责性能合同和 benchmark 方法。
+## 设计文档的共同写法
+
+每个具体机制都应回答以下问题。
+
+1. 它解决的资源或正确性问题是什么。
+2. 它改变了哪些状态和接口。
+3. 它需要哪些前置条件。
+4. 它如何处理正常路径、取消和失败。
+5. 它会增加什么内存、调度、通信或一致性成本。
+6. 如何用请求级指标和执行级指标验证它。
+7. 哪些现象说明实现违反了设计不变量。
+
+伪代码只表达控制流和状态转移。具体实现需要把输入输出张量、生命周期、并发边界、错误语义和验证方法补充到对应的工程文档中。
