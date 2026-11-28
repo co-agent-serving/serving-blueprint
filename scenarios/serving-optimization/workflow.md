@@ -11,7 +11,7 @@
 3. 使用 vLLM-Ascend 或任务指定实现建立匹配对照。
 4. 读取 `diagnostics/pypto-serving-profiling.md`、`diagnostics/e2e-trace.md` 和当前症状对应的诊断。
 5. 将请求、batch、invocation、rank、device 和 task 关联起来。
-6. 从 serving system design 或 PyPTO kernel domain 选择一个机制。
+6. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制。
 7. 在隔离编辑面实施一个候选。
 8. 运行受影响的 correctness、state、capacity 和 failure regression。
 9. 关闭诊断插桩，在原请求合同上做 clean A/B。
@@ -19,7 +19,7 @@
 
 ## Serving 与 Kernel 交接
 
-只有 serving trace 和 device evidence 都指向 operator，才进入 `domains/pypto-kernel-optimization/`。局部 kernel 收益必须回到完整 serving 请求合同测量。
+Serving trace 和设备证据都指向算子时，进入 [PyPTO Kernel 优化技能](../../skills/opt-pypto-kernel/SKILL.md)。局部 kernel 收益必须回到完整 serving 请求合同测量。
 
 ## 性能测评
 

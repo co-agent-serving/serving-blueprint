@@ -14,12 +14,12 @@
 
 | 场景 | 先读诊断 | 常用领域 |
 | --- | --- | --- |
-| decode 间隙 | `diagnostics/decode-idle.md`、`diagnostics/pypto-serving-profiling.md` | `domains/pypto-serving-design/runtime/host-device-overlap.md`、`domains/serving-system-design/scheduling/continuous-batching.md` |
-| 长短混合和 chunk | `diagnostics/mixed-prefill.md` | `domains/serving-system-design/scheduling/prefill-budget.md`、`domains/pypto-kernel-optimization/compilation/shape-buckets.md` |
-| batch churn 和大状态 | `diagnostics/state-maintenance.md`、`diagnostics/accuracy-state.md` | `domains/pypto-serving-design/state/`、`domains/serving-system-design/memory/` |
-| 多卡和通信 | `diagnostics/comm-stall.md`、`diagnostics/pypto-serving-profiling.md` | `domains/pypto-kernel-optimization/parallel-comm/`、`domains/pypto-serving-design/distributed/` |
-| device operator 热点 | `diagnostics/kernel-bottleneck.md` | `domains/pypto-kernel-optimization/kernels/` |
-| 编译、容量和依赖 | `diagnostics/compile-runtime.md` | `domains/pypto-serving-design/runtime/`、`domains/pypto-kernel-optimization/compilation/` |
+| decode 间隙 | `diagnostics/decode-idle.md`、`diagnostics/pypto-serving-profiling.md` | `domains/pypto-serving-design/runtime/async-dispatch.md`、`domains/serving-system-design/serving/continuous-batching.md` |
+| 长短混合和 chunk | `diagnostics/mixed-prefill.md` | `domains/serving-system-design/serving/chunked-prefill.md`、`implementations/pypto/shape-region.md` |
+| batch churn 和大状态 | `diagnostics/state-maintenance.md`、`diagnostics/accuracy-state.md` | `domains/pypto-serving-design/model-integration/model-runner.md`、`domains/serving-system-design/memory/` |
+| 多卡和通信 | `diagnostics/comm-stall.md`、`diagnostics/pypto-serving-profiling.md` | `domains/serving-system-design/parallelism/`、`domains/pypto-serving-design/runtime/distributed-worker.md`、`domains/serving-system-design/serving/pd-disaggregation.md` |
+| device operator 热点 | `diagnostics/kernel-bottleneck.md` | `skills/opt-pypto-kernel/SKILL.md` |
+| 编译、容量和依赖 | `diagnostics/compile-runtime.md` | `domains/pypto-serving-design/model-integration/compile-and-load.md`、`skills/opt-pypto-kernel/references/compiler-controls.md` |
 | baseline、vLLM benchmark 或 AISBench 异常 | `diagnostics/serving-benchmark.md` | `references/serving-optimization-catalog.md`、`validation/accuracy-evaluation.md` |
 | Serving 性能测评 | `diagnostics/serving-benchmark.md` | `scenarios/serving-optimization/workflow.md`、`validation/serving-e2e.md` |
 

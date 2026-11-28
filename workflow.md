@@ -51,7 +51,7 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 
 1. 读取当前场景的 `workflow.md`。
 2. 从 `diagnostics/` 选择对应症状的诊断。
-3. 从 `domains/serving-system-design/`、`domains/pypto-serving-design/`、`domains/model-specific/` 或 `domains/pypto-kernel-optimization/` 选择机制。
+3. 从 `domains/serving-system-design/`、`domains/pypto-serving-design/` 或 `domains/model-specific/` 选择设计方法。执行 PyPTO 环境准备、测评或 profiling 时，按需读取 `skills/opt-pypto-serving/SKILL.md`。定位到设备算子后，读取 `skills/opt-pypto-kernel/SKILL.md`。
 4. 读取 `implementations/` 中与真实 runtime 和模型结构匹配的实现说明。
 5. 读取 `references/engines/` 中对应引擎的源码地图和固定版本源码。
 6. 使用 `validation/` 的脚本和合同完成检查。

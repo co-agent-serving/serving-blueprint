@@ -25,7 +25,8 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 - `workflow.md` 规定主流程和阶段门禁。
 - `scenarios/` 按任务目标提供具体 workflow。
 - `diagnostics/` 把现象转换为可验证的瓶颈假设。
-- `domains/` 保存 serving system design 和 PyPTO kernel optimization 知识。
+- `domains/` 保存通用 serving 设计、PyPTO 执行设计和模型架构知识。
+- `skills/` 保存 PyPTO serving 与 kernel 优化的操作技能。
 - `references/engines/` 保存 vLLM、vLLM-Ascend、SGLang、TensorRT-LLM 和 pypto-serving 的固定源码参考。
 - `validation/` 保存输入、正确性、性能、profiling 和交付检查，Serving Benchmark 资料位于 `validation/performance/serving-benchmark/`。
 - `feedback/` 保存单次尝试过程。

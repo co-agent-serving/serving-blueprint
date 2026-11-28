@@ -87,7 +87,7 @@ AISBench 只负责对 endpoint 发请求和评分。安装和配置固定 AISBen
 
 ## 关联资料
 
-- 场景和诊断优先读取 `scenarios/serving-optimization/`、`diagnostics/` 和 `domains/serving-system-design/scheduling/`、`domains/pypto-serving-design/runtime/`、`domains/serving-system-design/memory/`、`domains/pypto-serving-design/state/`。
+- 场景和诊断优先读取 `scenarios/serving-optimization/`、`diagnostics/` 和 `domains/serving-system-design/architecture/`、`domains/serving-system-design/serving/`、`domains/serving-system-design/memory/`。PyPTO 设备下发和状态映射从 `domains/pypto-serving-design/README.md` 进入。
 - 服务验收读取 `workflow.md` 和 `scenarios/serving-optimization/workflow.md`。
 - trace 格式和比较记录读取 [测量与 profiling 合同](measurement-and-profiling.md)。
 - 需要 operator 级变化时转到 [Kernel 优化方法目录](kernel-optimization-catalog.md)。

@@ -6,9 +6,9 @@ Blueprint 中的内容按使用场景、问题诊断、优化机制、技术实�
 
 Blueprint 作为 [Infra Playground](https://github.com/co-agent-serving/infra-playground.git) 的普通 Module 使用时，整个仓库会进入 `modules/serving-blueprint/`。根 `workflow.md` 负责路由，`references/` 保存跨领域方法和固定源码，`validation/scripts/` 保存可复用的证据处理工具。文档之间使用相对于 Blueprint 根目录的链接，工具使用外部传入的证据目录。
 
-Agent 的通用操作约束由根 `workflow.md`、场景 workflow 和 Workspace 根规则提供。Blueprint 不维护独立的聚合 Skill 目录。
+Agent 的通用操作约束由根 `workflow.md`、场景 workflow 和 Workspace 根规则提供。工作流按需引用根目录 `skills/` 中的 PyPTO serving 和 kernel 优化流程。
 
-领域知识只按四个目录组织：`domains/serving-system-design/`、`domains/pypto-serving-design/`、`domains/model-specific/` 和 `domains/pypto-kernel-optimization/`。新增条目先判断归属，再维护目录内的主题索引和交叉引用。
+领域知识按 `domains/serving-system-design/`、`domains/pypto-serving-design/` 和 `domains/model-specific/` 组织。新增条目先判断归属，再维护主题索引和交叉引用。
 
 ## 条目关系
 
