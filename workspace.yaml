@@ -6,7 +6,7 @@
     {"id": "pypto-lib", "path": "modules/pypto-lib", "source": "https://github.com/hw-native-sys/pypto-lib.git", "revision": "a595ab3f9496ad4f9c201a6967c3f97b56b4da17"},
     {"id": "vllm", "path": "modules/vllm", "source": "https://github.com/vllm-project/vllm.git", "revision": "ced6857afa0ea7b2e3f0846a62e1394e90f15607"},
     {"id": "vllm-ascend", "path": "modules/vllm-ascend", "source": "https://github.com/vllm-project/vllm-ascend.git", "revision": "c09d3e20b9c45c80b34ae3781440d90904a44023"},
-    {"id": "serving-blueprint", "path": "modules/serving-blueprint", "source": "https://github.com/ndleslx/serving-blueprint.git", "revision": "aa3a639ca18c2ec7663a0baa8bf58b18e95adbd6", "install": "none"},
+    {"id": "serving-blueprint", "path": "modules/serving-blueprint", "source": "https://github.com/ndleslx/serving-blueprint.git", "revision": "abadb7f44e98487e806bc7bafae22d4327c88933", "install": "none"},
     {"id": "goal-plus", "path": "modules/goal-plus", "source": "git@gitcode.com:yiyanzhi_akane1/muyuan.git", "revision": "d3f3089104c9cfb62eb1cc2db4bf78b3f54510b9", "subdir": "plugins/goal-plus"}
   ]
 }
