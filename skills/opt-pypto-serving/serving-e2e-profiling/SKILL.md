@@ -9,6 +9,16 @@ Locate latency across requests, scheduling, runtime and actual model execution.
 Keep diagnostic collection separate from the clean formal benchmark. A host
 wrapper includes device waits; its duration is not pure device computation.
 
+Before capturing a new service, read the serving profile contracts in
+domains/pypto-serving-design/profile/README.md,
+instrumentation-contract.md, lifecycle.md, correlation-and-identity.md,
+host-trace-merge.md, and quality-and-overhead.md. Those documents define the
+serving-side event names, identity propagation, bounded session lifecycle,
+Host-only merge scope, and evidence quality. This skill supplies the concrete
+capture procedure and adapters. The pypto-serving
+profile-serving-simpler-swimlane skill supplies runtime-specific launcher,
+HTTP control, Simpler converter and merger wiring.
+
 ## Default view and optional device detail
 
 | View | Evidence | Meaning |
