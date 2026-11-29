@@ -23,4 +23,4 @@ spec 和外部资源预检
 - `performance/` 保存 benchmark 合同和 vLLM-Ascend 对照说明。
 - `profiling/` 保存 trace 结构检查入口。
 - `validation/scripts/` 保存 trace 和 JSON 处理工具。
-- `tests/` 保存 CPU 可运行的合同和结构测试。
+- Blueprint 自身的合同和结构自测从仓库根目录运行 `python -m unittest discover -s tests -v`。
