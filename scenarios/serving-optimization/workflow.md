@@ -9,14 +9,15 @@
 1. 读取 `TASK_INPUT`、源码、权重、runtime、拓扑、请求和验收合同。
 2. 建立通过正确性门禁的原始服务 baseline。
 3. 使用 vLLM-Ascend 或任务指定实现建立匹配对照。
-4. 读取 Serving Profile 设计、diagnostics/pypto-serving-profiling.md、diagnostics/e2e-trace.md 和当前症状对应的诊断。
-5. 按固定 warmup 启动 bounded profile window，生成 serving trace 和每个实际 rank 的 Simpler Host STRACE。
-6. 检查 trace 完整性，关联请求、batch、invocation、rank、device 和 task，形成一个可证伪的瓶颈假设。
-7. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制。
-8. 在隔离编辑面实施一个候选。
-9. 运行受影响的 correctness、state、capacity、failure regression。
-10. 关闭诊断插桩，在原请求合同上做 clean A/B。
-11. 接受、拒绝、回滚或记录未决状态。
+4. 运行 validation/serving/ 的静态和运行时检查，确认候选服务仍支持输入要求的 API、CLI、metrics、生命周期和 serving 特性。
+5. 读取 Serving Profile 设计、diagnostics/pypto-serving-profiling.md、diagnostics/e2e-trace.md 和当前症状对应的诊断。
+6. 按固定 warmup 启动 bounded profile window，生成 serving trace 和每个实际 rank 的 Simpler Host STRACE。
+7. 检查 trace 完整性，关联请求、batch、invocation、rank、device 和 task，形成一个可证伪的瓶颈假设。
+8. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制。
+9. 在隔离编辑面实施一个候选。
+10. 运行受影响的 correctness、state、capacity、failure regression 和 validation/serving/ 特性回归。
+11. 关闭诊断插桩，在原请求合同上做 clean A/B。
+12. 接受、拒绝、回滚或记录未决状态。
 
 ## Serving 与 Kernel 交接
 

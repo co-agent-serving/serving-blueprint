@@ -34,6 +34,7 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 → 选择 generate 或 upgrade
 → 模型和服务审计
 → 初步正确性
+→ serving 特性和服务合同验证
 → PyPTO 服务 baseline
 → vLLM-Ascend 对照
 → 请求到设备的 profiling
@@ -54,7 +55,7 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 3. 从 `domains/serving-system-design/`、`domains/pypto-serving-design/` 或 `domains/model-specific/` 选择设计方法。执行 PyPTO 环境准备、测评或 profiling 时，按需读取 `skills/opt-pypto-serving/SKILL.md`。定位到设备算子后，读取 `skills/opt-pypto-kernel/SKILL.md`。
 4. 读取 `implementations/` 中与真实 runtime 和模型结构匹配的实现说明。
 5. 读取 `references/engines/` 中对应引擎的源码地图和固定版本源码。
-6. 使用 `validation/` 的脚本和合同完成检查。
+6. 使用 `validation/serving/` 完成生成服务的 manifest、CLI、生命周期、API、metrics 和 serving 特性检查，再使用 validation/ 的其他脚本和合同完成正确性、性能、profiling 和交付检查。
 
 只读取当前阶段和直接依赖，避免一次性加载所有方法。
 
@@ -93,6 +94,7 @@ export TASK_INPUT="$PWD/.gp/task-input.yaml"
 - 输入要求的 pure prefill、pure decode、mixed batch 或 separate P/D 入口通过
 - PyPTO 与 vLLM-Ascend 的性能合同通过
 - 冻结 60 题预检和完整数据集评测达到输入门槛
+- 生成服务的 serving_manifest.yaml 与输入 required features 对齐，CLI、生命周期、API、metrics 和 serving 特性检查通过
 - 独立目录部署、启动、请求、停止和清理通过
 - `evidence/final/summary.json` 完整
 - 中文离线 HTML 报告已生成并可复算
