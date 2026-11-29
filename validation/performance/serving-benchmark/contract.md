@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "source-reviewed"
 reviewed_on: "2026-11-21"
 owner_role: "serving-optimization-maintainers"
-related: ["wf-serving-benchmark", "diag-serving-benchmark", "val-serving-e2e"]
+related: ["wf-serving-benchmark", "diag-serving-benchmark"]
 sources: ["https://github.com/SemiAnalysisAI/agentx-harness"]
 tags: ["benchmark", "contract", "environment"]
 ---

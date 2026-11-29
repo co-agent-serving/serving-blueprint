@@ -20,8 +20,8 @@
 | 多卡和通信 | `diagnostics/comm-stall.md`、`diagnostics/pypto-serving-profiling.md` | `domains/serving-system-design/parallelism/`、`domains/pypto-serving-design/runtime/distributed-worker.md`、`domains/serving-system-design/serving/pd-disaggregation.md` |
 | device operator 热点 | `diagnostics/kernel-bottleneck.md` | `skills/opt-pypto-kernel/SKILL.md` |
 | 编译、容量和依赖 | `diagnostics/compile-runtime.md` | `domains/pypto-serving-design/model-integration/compile-and-load.md`、`skills/opt-pypto-kernel/references/compiler-controls.md` |
-| baseline、vLLM benchmark 或 AISBench 异常 | `diagnostics/serving-benchmark.md` | `references/serving-optimization-catalog.md`、`validation/accuracy-evaluation.md` |
-| Serving 性能测评 | `diagnostics/serving-benchmark.md` | `scenarios/serving-optimization/workflow.md`、`validation/serving-e2e.md` |
+| baseline、vLLM benchmark 或 AISBench 异常 | `diagnostics/serving-benchmark.md` | `skills/opt-pypto-serving/SKILL.md`、`validation/accuracy/README.md` |
+| Serving 性能测评 | `diagnostics/serving-benchmark.md` | `scenarios/serving-optimization/workflow.md`、`validation/README.md` |
 
 ## 关联目录
 

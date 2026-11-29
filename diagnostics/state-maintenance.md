@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "source-reviewed"
 reviewed_on: "2026-11-05"
 owner_role: "serving-optimization-maintainers"
-related: ["chain-state-churn", "impl-state-layout", "diag-decode-idle", "exp-qwen-report"]
+related: ["chain-state-churn", "diag-decode-idle", "exp-qwen-report"]
 sources: []
 tags: ["state", "batch-churn", "copy-bytes", "itl"]
 ---

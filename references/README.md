@@ -1,11 +1,19 @@
-# 参考资料
+# 外部仓库参考实现
 
-根目录 `workflow.md` 负责 Task 路由和必要约束。详细方法按任务阶段按需读取。
+本目录只保存外部仓库的固定源码参考和对应的源码地图。当前参考实现位于 `engines/`，通过 `.gitmodules` 和 gitlink 固定版本。
 
-- `serving-optimization-catalog.md` 汇总服务系统设计、环境栈、benchmark、AISBench、端到端 profiling、状态、缓存、调度、通信和权重方法。
-- `kernel-optimization-catalog.md` 汇总 25 个 PyPTO kernel 优化机制及其适用条件、证据和验证要求。
-- `measurement-and-profiling.md` 汇总 baseline、计时边界、trace、PMU、simulator、样本和候选决策合同。
-- `validation/performance/serving-benchmark/` 按阶段保存 AIPerf/AgentX、固定长度场景、轨迹回放和结果分析资料。
-- `engines/` 保存 vLLM、vLLM-Ascend、SGLang、TensorRT-LLM 和 pypto-serving 的固定源码参考。
+| 参考仓库 | 用途 |
+| --- | --- |
+| `engines/vllm/` | 通用 serving、模型执行、调度、KV cache 和 sampling 参考 |
+| `engines/vllm-ascend/` | Ascend 后端和 vLLM-Ascend 对照实现 |
+| `engines/sglang/` | runtime、Radix cache、调度和结构化输出参考 |
+| `engines/TensorRT-LLM/` | TensorRT-LLM runtime、模型和性能实现参考 |
+| `engines/pypto-serving/` | PyPTO Serving 模型、runtime、状态和服务入口参考 |
 
-通用服务知识仍按 `scenarios/`、`diagnostics/`、`domains/`、`implementations/`、各场景 `workflow.md` 和 `validation/` 维护。参考目录负责跨目录路由和 PyPTO 专项方法，避免在场景文件中复制同一套流程。
+初始化参考仓库：
+
+```bash
+git submodule update --init --checkout references/engines
+```
+
+方法、诊断、操作流程、性能合同和验证脚本分别位于 `domains/`、`diagnostics/`、`skills/`、`scenarios/` 和 `validation/`。外部源码只用于分析、迁移和对照，最终服务包不把这些仓库作为运行时依赖打入交付物。

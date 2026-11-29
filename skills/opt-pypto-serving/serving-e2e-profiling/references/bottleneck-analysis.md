@@ -18,7 +18,7 @@ unions cannot be added into a global time budget.
 | Long mixed steps delay decode | Request makeup, long-P work, MTP width and output completion | Stage-aware kernels and scheduler tradeoffs under the same request contract |
 | Gap before bind/submit | Future waits, locks, preparation, validation and snapshots | Host pipeline and critical preparation |
 | Gap after submit before execution | Admission, predecessors, resource/dependency state or errors | Runtime/queue diagnosis, not blind in-flight increases |
-| Persistent reset preparation/copy | Window size, overwrite coverage, signal retirement and failures | [Domain reuse](../../../../references/serving-optimization-catalog.md) with clean A/B |
+| Persistent reset preparation/copy | Window size, overwrite coverage, signal retirement and failures | [Serving profiling diagnosis](../../../../diagnostics/pypto-serving-profiling.md) with clean A/B |
 | Device work or internal gaps | Task graph, compute/memory, handshakes, TP and useful rows | Operator decomposition, granularity, layout, fusion and pipeline |
 | Late output after completion | D2H, full logits, CPU sampling, detokenization, SSE and retirement | Compact outputs, sampling and noncritical cleanup with ownership proof |
 | Prefix enabled but slow | Real reused length, snapshot transfers, COW and hit rate | State maintenance and reuse boundaries |

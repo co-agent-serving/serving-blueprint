@@ -3,7 +3,7 @@ id: "diag-serving-benchmark"
 kind: "diagnostic"
 status: "complete"
 evidence_level: "source-reviewed"
-related: ["scn-serving-optimization", "wf-serving-benchmark", "diag-pypto-serving-profiling", "val-serving-e2e"]
+related: ["scn-serving-optimization", "wf-serving-benchmark", "diag-pypto-serving-profiling"]
 tags: ["benchmark", "vllm", "aisbench", "agentx", "ttft", "tpot"]
 ---
 
@@ -53,4 +53,4 @@ P/D 模式必须在测评前确认：`pd-hybrid` 重点分析同一资源池中�
 
 ## 退出条件
 
-只有 metric 边界、请求成功、统计量、错误、数据集分母、P/D 模式和软件身份都完整，benchmark 才能进入候选决定。单次计时、健康检查或客户端进程启动不能作为通过证据。正式验收规则见 [Serving 端到端验收](../validation/serving-e2e.md)。
+只有 metric 边界、请求成功、统计量、错误、数据集分母、P/D 模式和软件身份都完整，benchmark 才能进入候选决定。单次计时、健康检查或客户端进程启动不能作为通过证据。正式验证入口见 [Validation](../validation/README.md)。

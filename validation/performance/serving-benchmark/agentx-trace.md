@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "source-reviewed"
 reviewed_on: "2026-11-21"
 owner_role: "serving-optimization-maintainers"
-related: ["wf-serving-benchmark", "ref-aiperf-serving-benchmark", "ref-serving-benchmark-fixed", "val-serving-e2e"]
+related: ["wf-serving-benchmark", "ref-aiperf-serving-benchmark", "ref-serving-benchmark-fixed"]
 sources: ["https://github.com/SemiAnalysisAI/agentx-harness", "https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126", "https://inferencex.semianalysis.com/zh/agentx/methodology"]
 tags: ["agentx", "trace", "closed-loop", "benchmark"]
 ---

@@ -5,7 +5,7 @@ status: "complete"
 evidence_level: "source-reviewed"
 reviewed_on: "2026-11-21"
 owner_role: "serving-optimization-maintainers"
-related: ["diag-serving-benchmark", "diag-pypto-serving-profiling", "wf-serving-benchmark", "val-serving-e2e"]
+related: ["diag-serving-benchmark", "diag-pypto-serving-profiling", "wf-serving-benchmark"]
 sources: ["https://github.com/SemiAnalysisAI/agentx-harness", "https://inferencex.semianalysis.com/zh/agentx/methodology"]
 tags: ["benchmark", "analysis", "metrics", "profiling"]
 ---
