@@ -2,21 +2,22 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
-from .common import metric_names, result
+from .common import result
 
 
 _SAMPLE_RE = re.compile(
     r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+"
-    r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)"
+    r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)(?=\s|$)"
 )
 
 
 def _family_base(name: str) -> str:
     name = name.rsplit(":", 1)[-1]
-    for suffix in ("_bucket", "_count", "_sum", "_created"):
+    for suffix in ("_bucket", "_count", "_sum", "_total"):
         if name.endswith(suffix):
             return name[: -len(suffix)]
     return name
@@ -36,7 +37,9 @@ def metric_samples(text: str) -> dict[str, float]:
         if not match:
             continue
         name, value = match.groups()
-        samples[name] = samples.get(name, 0.0) + float(value)
+        value = float(value)
+        if math.isfinite(value) and value >= 0:
+            samples[name] = samples.get(name, 0.0) + value
     return samples
 
 
@@ -46,7 +49,7 @@ def check_metric_families(
     *,
     feature: str = "ttft-tpot-observability",
 ) -> dict[str, Any]:
-    names = metric_names(text)
+    names = set(metric_samples(text))
     families = contract.get("metrics") or {}
     missing: dict[str, list[str]] = {}
     matched: dict[str, str] = {}
@@ -67,32 +70,21 @@ def check_metric_families(
     )
 
 
-def check_metric_deltas(before: str, after: str) -> dict[str, Any]:
-    before_names = metric_names(before)
-    after_names = metric_names(after)
-    new_names = sorted(after_names - before_names)
+def check_metric_deltas(before: str, after: str, contract: dict[str, Any]) -> dict[str, Any]:
     before_samples = metric_samples(before)
     after_samples = metric_samples(after)
-    increased = sorted(
+    increased = {
         name for name, value in after_samples.items()
         if value > before_samples.get(name, 0.0)
-    )
+    }
+    required = ("prompt_tokens", "generation_tokens", "ttft", "tpot")
+    missing = [
+        key for key in required if not _matching_family(increased, contract["metrics"][key])
+    ]
     return result(
         "metrics.deltas",
         "ttft-tpot-observability",
-        "passed" if after_names and increased else "failed",
-        expected={"after_request_metrics": True, "counter_or_histogram_increased": True},
-        observed={
-            "before_count": len(before_names),
-            "after_count": len(after_names),
-            "new_names": new_names,
-            "increased": increased,
-        },
-        error=(
-            "metrics response is empty after request"
-            if not after_names
-            else "no numeric metric sample increased after request"
-            if not increased
-            else None
-        ),
+        "failed" if missing else "passed",
+        expected={"request_metrics_with_delta": list(required)},
+        observed={"increased": sorted(increased), "missing": missing},
     )

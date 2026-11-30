@@ -1,32 +1,35 @@
 #!/usr/bin/env python3
-"""Validate a completed benchmark summary against the requested latency bound."""
+"""Validate a normalized benchmark summary against the frozen task contract."""
 
 import argparse
 import json
 from pathlib import Path
+import sys
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.evidence import read_json, sha256
+from validation.performance.compare_performance import compare
+from scripts.spec import load_spec
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("summary")
-    parser.add_argument("--max-slowdown", required=True, type=float)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("summary", type=Path)
+    parser.add_argument("--spec", required=True, type=Path)
+    parser.add_argument("--max-slowdown", type=float)
     args = parser.parse_args()
-    summary = json.loads(Path(args.summary).read_text(encoding="utf-8"))
-    cases = summary.get("cases", [])
-    if not cases:
-        raise SystemExit("benchmark summary 缺少 cases")
-    failures = []
-    for case in cases:
-        for metric in ("ttft", "tpot"):
-            ratio = case[metric]["candidate"] / case[metric]["baseline"]
-            case[metric]["ratio"] = ratio
-            if ratio > args.max_slowdown:
-                failures.append({"case": case.get("id"), "metric": metric, "ratio": ratio})
-    result = {"max_slowdown": args.max_slowdown, "failures": failures, "passed": not failures, "cases": cases}
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    if failures:
-        raise SystemExit(2)
+    try:
+        summary = read_json(args.summary)
+        report = compare(summary["baseline"], summary["candidate"], load_spec(args.spec),
+                         sha256(args.spec), max_slowdown=args.max_slowdown)
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        parser.exit(2, f"{exc}\n")
+    print(json.dumps({**report, "baseline": summary["baseline"], "candidate": summary["candidate"]},
+                     ensure_ascii=False, indent=2, allow_nan=False))
+    return 0 if report["passed"] else 2
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

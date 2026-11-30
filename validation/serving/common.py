@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -45,23 +44,16 @@ def feature_set(spec: dict[str, Any]) -> tuple[set[str], set[str], set[str]]:
     features = spec.get("features") or {}
     if not isinstance(features, dict):
         raise ValueError("features must be a mapping")
-    return (
-        set(features.get("required") or []),
-        set(features.get("optional") or []),
-        set(features.get("disabled") or []),
-    )
-
-
-def metric_names(prometheus_text: str) -> set[str]:
-    names: set[str] = set()
-    for line in prometheus_text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = re.match(r"([a-zA-Z_:][a-zA-Z0-9_:]*)", line)
-        if match:
-            names.add(match.group(1))
-    return names
+    groups = []
+    for key in ("required", "optional", "disabled"):
+        names = features.get(key, [])
+        if not isinstance(names, list) or any(not isinstance(name, str) or not name.strip() for name in names):
+            raise ValueError(f"features.{key} must be a list of feature names")
+        names_set = set(names)
+        if len(names_set) != len(names) or any(names_set & group for group in groups):
+            raise ValueError(f"Duplicate or conflicting entries in features.{key}")
+        groups.append(names_set)
+    return groups[0], groups[1], groups[2]
 
 
 def trace_events(path: Path) -> list[dict[str, Any]]:

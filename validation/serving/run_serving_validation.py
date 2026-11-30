@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from scripts.evidence import package_digest, sha256
+
+from .behavior_evidence import check_behavior
 from .cli_checks import (
     add_deployment_flags,
     add_parallel_flags,
@@ -94,6 +97,18 @@ def _run(args: argparse.Namespace) -> int:
             metadata,
         )
 
+    identity = {"spec_sha256": sha256(spec_path)}
+    if not args.static_only:
+        try:
+            identity["package_sha256"] = package_digest(service_root)
+        except (OSError, ValueError):
+            # General serving probes also accept directory layouts outside the production package.
+            pass
+    if args.pypto_revision:
+        identity["pypto_revision"] = args.pypto_revision
+    metadata["identity"] = identity
+    metadata["scope"] = "static" if args.static_only else "runtime"
+
     required, optional, disabled = feature_set(spec)
     metadata["required_features"] = sorted(required)
     metadata["optional_features"] = sorted(optional)
@@ -111,12 +126,12 @@ def _run(args: argparse.Namespace) -> int:
         command, parallel_sizes = add_parallel_flags(
             command, deployment, contract["parallel_cli_flags"],
         )
+        command = add_deployment_flags(command, deployment)
     except ValueError as exc:
         checks.append(result("cli.parallel_sizes", "cli-contract", "failed", error=exc))
         return _write_report(output_path, checks, metadata)
     if parallel_sizes:
         metadata["parallel_sizes"] = parallel_sizes
-    command = add_deployment_flags(command, deployment)
     env_script = _resolve_path(
         deployment.get("pypto_env_script"),
         spec_path.parent,
@@ -181,7 +196,7 @@ def _run(args: argparse.Namespace) -> int:
             ))
 
         if ready and "http" in required:
-            checks.extend(check_basic_endpoints(base_url, endpoints))
+            checks.extend(check_basic_endpoints(base_url, endpoints, model_name))
             checks.append(check_chat(base_url, endpoints, stream=False, model_name=model_name))
 
         if ready and "sse" in required:
@@ -197,7 +212,7 @@ def _run(args: argparse.Namespace) -> int:
             metrics_after = after_response.body.decode("utf-8", errors="replace")
             if after_response.status == 200:
                 checks.append(check_metric_families(metrics_after, contract))
-                checks.append(check_metric_deltas(metrics_before, metrics_after))
+                checks.append(check_metric_deltas(metrics_before, metrics_after, contract))
             else:
                 checks.append(result(
                     "metrics.after",
@@ -211,14 +226,15 @@ def _run(args: argparse.Namespace) -> int:
         checks.append(result("runtime.process", "service-lifecycle", "failed", error=exc))
     finally:
         return_code = process.stop(shutdown_timeout)
+        clean = return_code in (0, -15, -2) and not process.forced_stop and not process.port_open()
         checks.append(result(
             "runtime.shutdown",
             "service-lifecycle",
-            "passed" if return_code in (0, -15, -2) else "failed",
+            "passed" if clean else "failed",
             expected={"clean_shutdown": True},
-            observed={"returncode": return_code},
+            observed={"returncode": return_code, "forced_stop": process.forced_stop},
             evidence=[log_path],
-            error="service did not exit cleanly" if return_code not in (0, -15, -2) else None,
+            error="service did not exit cleanly or its port remains reachable" if not clean else None,
         ))
 
     profile_value = args.profile_trace
@@ -227,7 +243,18 @@ def _run(args: argparse.Namespace) -> int:
         if isinstance(evidence, dict):
             profile_value = evidence.get("profile_trace")
     profile_path = _resolve_path(profile_value, service_root)
-    checks.extend(check_features(profile_path, required, contract))
+    checks.extend(check_features(profile_path, required, contract) if profile_path else [])
+    try:
+        behavior_path = Path(args.behavior_evidence).resolve() if args.behavior_evidence else None
+        checks.extend(check_behavior(required, behavior_path, identity, service_root))
+        if behavior_path is not None:
+            metadata["behavior_evidence"] = {"path": str(behavior_path), "sha256": sha256(behavior_path)}
+        if sha256(spec_path) != identity["spec_sha256"]:
+            raise ValueError("task input changed during serving validation")
+        if "package_sha256" in identity and package_digest(service_root) != identity["package_sha256"]:
+            raise ValueError("production files changed during serving validation")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        checks.append(result("behavior.evidence", "validator", "failed", error=exc))
     return _write_report(output_path, checks, metadata)
 
 
@@ -238,8 +265,14 @@ def main() -> int:
     parser.add_argument("--manifest", required=True, help="generated serving_manifest.yaml")
     parser.add_argument("--output", required=True, help="JSON evidence output")
     parser.add_argument("--profile-trace", help="Chrome trace used for behavior checks")
+    parser.add_argument("--behavior-evidence", help="Reviewed target-device behavior report")
+    parser.add_argument("--pypto-revision", help="Full PyPTO commit observed in the target runtime")
     parser.add_argument("--static-only", action="store_true")
-    return _run(parser.parse_args())
+    args = parser.parse_args()
+    try:
+        return _run(args)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return _write_report(Path(args.output), [result("validator.input", "validator", "failed", error=exc)], {})
 
 
 if __name__ == "__main__":

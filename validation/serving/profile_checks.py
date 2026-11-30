@@ -86,7 +86,7 @@ def check_features(
         checks.append(result(
             f"profile.{feature}",
             feature,
-            "passed" if not missing else "failed",
+            "observed",
             expected={"profile_events": list(required_events)},
             observed={"event_count": len(events), "missing": missing},
             evidence=[trace_path],

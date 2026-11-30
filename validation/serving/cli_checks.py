@@ -29,11 +29,31 @@ DEPLOYMENT_FLAG_KEYS = (
 def add_deployment_flags(command: list[str], deployment: dict[str, Any]) -> list[str]:
     launch_command = list(command)
     for flag, key in DEPLOYMENT_FLAG_KEYS:
-        value = deployment.get(key)
-        already_present = any(item == flag or item.startswith(flag + "=") for item in launch_command)
-        if value is not None and not already_present:
-            launch_command.extend((flag, str(value)))
+        if key in deployment:
+            minimum = 0 if key == "long_prefill_token_threshold" else 1
+            _apply_int_flag(launch_command, [flag], deployment[key], key, minimum)
     return launch_command
+
+
+def _apply_int_flag(command, flags, value, key, minimum):
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"deployment.{key} must be an integer >= {minimum}")
+    found = False
+    for index, item in enumerate(command):
+        option, separator, argument = item.partition("=")
+        if option not in flags:
+            continue
+        found = True
+        if not separator:
+            argument = command[index + 1] if index + 1 < len(command) else ""
+        try:
+            supplied = int(argument)
+        except ValueError:
+            raise ValueError(f"{option} requires an integer, got {argument!r}") from None
+        if supplied != value:
+            raise ValueError(f"{option}={supplied} conflicts with deployment.{key}={value}")
+    if not found:
+        command.extend((flags[0], str(value)))
 
 
 def add_parallel_flags(
@@ -47,27 +67,8 @@ def add_parallel_flags(
         if key not in deployment:
             continue
         size = deployment[key]
-        if type(size) is not int or size < 1:
-            raise ValueError(f"deployment.{key} must be a positive integer")
-        canonical_flag = flags[0]
-        requested_sizes[canonical_flag] = size
-
-        found = False
-        for index, item in enumerate(command):
-            option, separator, value = item.partition("=")
-            if option not in flags:
-                continue
-            found = True
-            if not separator:
-                value = command[index + 1] if index + 1 < len(command) else ""
-            try:
-                supplied_size = int(value)
-            except ValueError:
-                raise ValueError(f"{option} requires an integer, got {value!r}") from None
-            if supplied_size != size:
-                raise ValueError(f"{option}={supplied_size} conflicts with deployment.{key}={size}")
-        if not found:
-            launch_command.extend((canonical_flag, str(size)))
+        _apply_int_flag(launch_command, flags, size, key, 1)
+        requested_sizes[flags[0]] = size
     return launch_command, requested_sizes
 
 
