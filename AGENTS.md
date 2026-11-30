@@ -4,4 +4,4 @@
 
 场景用于选择任务入口；diagnostics 用于整理观测和瓶颈；domains 用于存放优化卡；implementations 用于描述技术实现；workflows 用于串联步骤；validation 用于定义验收；feedback 用于记录单次尝试；experiments 用于沉淀经过整理的案例。
 
-根目录 `workflow.md` 是 Agent 的统一入口，负责路由到场景、诊断、优化领域、实现、验证和反馈资料。新增指导时保持条件、证据要求和适用范围，不能把案例结果直接推广为通用结论。
+根目录 `workflow.md` 引导 Agent 选择对应的场景工作流。按场景工作流读取诊断、领域知识、实现、验证和反馈资料。新增指导时说明适用条件、证据要求和适用范围。

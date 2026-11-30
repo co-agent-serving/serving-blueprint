@@ -4,46 +4,33 @@ Serving Blueprint 是面向 PyPTO Serving 生成、迁移、部署、诊断、�
 
 ## Agent 入口
 
-根目录 `workflow.md` 是 Task 的唯一路由入口。用户输入模板是 `serving_spec.yaml`，任务目标是 `goal.md`，Infra Playground 的构建合同是 `workspace.yaml` 和 `contract.json`。
-
-构建后的 Workspace 会把本仓作为 `modules/serving-blueprint` 使用。Blueprint 不会安装到 `.agents/skills/`。Agent 从 `.agents/task/workflow.md` 开始，再按工作流读取 `modules/serving-blueprint/` 中的场景、领域、参考和验证资料。
+Agent 先读取根目录的 `workflow.md`、`goal.md` 和 `serving_spec.yaml`，再按主工作流选择场景，读取当前阶段需要的领域知识、参考实现和验证资料。
 
 ## Task 输入
 
-复制 `serving_spec.yaml` 到 Workspace 外部的任务输入路径，填写真实模型、权重、tokenizer、runtime、设备和交付信息。
+在仓库根目录将 `serving_spec.yaml` 复制到仓库外，填写真实模型、权重、tokenizer、runtime、设备和交付信息，并通过 `TASK_INPUT` 指定这份输入。
+
+生成新服务时将 `task.mode` 设为 `generate`，优化已有服务时设为 `optimize`，并在 `existing_service` 填写源码目录、版本及启动 argv。相对路径以输入 YAML 所在目录为准。
 
 ```bash
-mkdir -p .gp
-cp .agents/task/serving_spec.yaml .gp/task-input.yaml
-export TASK_INPUT="$PWD/.gp/task-input.yaml"
+cp -i serving_spec.yaml ../serving-task-input.yaml
+export TASK_INPUT="$PWD/../serving-task-input.yaml"
 ```
 
-模型权重和运行环境由输入 YAML 指定，保持在仓库和 Workspace 外部。
+模型权重和运行环境由输入 YAML 指定，保存在仓库外部。
 
 ## 目录
 
-- `workflow.md` 规定主流程和阶段门禁。
+- `workflow.md` 引导 Agent 选择并读取对应的场景工作流。
 - `scenarios/` 按任务目标提供具体 workflow。
 - `diagnostics/` 把现象转换为可验证的瓶颈假设。
 - `domains/` 保存通用 serving 设计、PyPTO 执行设计和模型架构知识。
 - `skills/` 保存 PyPTO serving 与 kernel 优化的操作技能。
-- `references/engines/` 保存 vLLM、vLLM-Ascend、SGLang、TensorRT-LLM 和 pypto-serving 的固定源码参考。
+- `references/engines/` 保存 vLLM、vLLM-Ascend、SGLang 和 pypto-serving 的固定源码参考。
 - `validation/` 保存输入、正确性、性能、profiling 和交付检查，Serving Benchmark 资料位于 `validation/performance/serving-benchmark/`。
+- `scripts/` 保存全仓库共享的输入预检、trace 处理、证据比较和交付辅助脚本。
 - `feedback/` 保存单次尝试过程。
 - `experiments/` 保存经过审阅的可复用经验。
-
-## Infra Playground
-
-在 Infra Playground 根目录使用外部 Task 源构建：
-
-```bash
-python3 playground build \
-  --task-dir /absolute/path/to/serving-blueprint \
-  --name model-to-pypto-serving \
-  --setup
-```
-
-生成的 Workspace 会提供 `.agents/task/goal.md`、`.agents/task/workflow.md`、`.agents/task/serving_spec.yaml`、`modules/serving-blueprint/` 和声明的运行时 Modules。
 
 ## 内容和证据规则
 
