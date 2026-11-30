@@ -1,25 +1,12 @@
 [submodule "references/engines/vllm"]
 	path = references/engines/vllm
 	url = https://github.com/vllm-project/vllm.git
-	branch = main
-	update = none
 [submodule "references/engines/vllm-ascend"]
 	path = references/engines/vllm-ascend
 	url = https://github.com/vllm-project/vllm-ascend.git
-	branch = main
-	update = none
 [submodule "references/engines/sglang"]
 	path = references/engines/sglang
 	url = https://github.com/sgl-project/sglang.git
-	branch = main
-	update = none
-[submodule "references/engines/TensorRT-LLM"]
-	path = references/engines/TensorRT-LLM
-	url = https://github.com/NVIDIA/TensorRT-LLM.git
-	branch = main
-	update = none
 [submodule "references/engines/pypto-serving"]
 	path = references/engines/pypto-serving
 	url = https://github.com/hw-native-sys/pypto-serving.git
-	branch = main
-	update = none

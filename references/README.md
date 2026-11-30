@@ -7,7 +7,6 @@
 | `engines/vllm/` | 通用 serving、模型执行、调度、KV cache 和 sampling 参考 |
 | `engines/vllm-ascend/` | Ascend 后端和 vLLM-Ascend 对照实现 |
 | `engines/sglang/` | runtime、Radix cache、调度和结构化输出参考 |
-| `engines/TensorRT-LLM/` | TensorRT-LLM runtime、模型和性能实现参考 |
 | `engines/pypto-serving/` | PyPTO Serving 模型、runtime、状态和服务入口参考 |
 
 初始化参考仓库：

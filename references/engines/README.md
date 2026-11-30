@@ -7,7 +7,6 @@
 | `vllm/` | 通用 serving、调度、KV cache、sampling 和 benchmark 参考 |
 | `vllm-ascend/` | Ascend 后端和 vLLM-Ascend 对照参考 |
 | `sglang/` | Radix cache、runtime、调度和结构化输出参考 |
-| `TensorRT-LLM/` | TensorRT-LLM runtime、模型和性能实现参考 |
 | `pypto-serving/` | PyPTO Serving 模型、runtime、状态和服务入口参考 |
 
 初始化所需源码：
