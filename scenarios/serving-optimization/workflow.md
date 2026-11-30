@@ -15,7 +15,7 @@
 7. 检查 trace 完整性，关联请求、batch、invocation、rank、device 和 task，形成一个可证伪的瓶颈假设。
 8. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制，记录预期收益和代价。
 9. 在隔离编辑面实施候选。每轮只改变一个机制，冻结输入、reference、容差、指标定义和验收门槛。
-10. 运行受影响的 correctness、state、capacity、failure regression 和 validation/serving/ 特性回归。
+10. 运行受影响的组件或整网精度、correctness、state、capacity、failure regression 和 validation/serving/ 特性回归。涉及 PyPTO 模型、权重、量化、状态或 kernel 时，按[分层精度验证](../../domains/pypto-serving-design/model-validation/layered-precision-verification.md)判断 L1、L2 和 L3 的影响范围。
 11. 关闭诊断插桩，使用相同请求、状态、设备和统计口径做 clean A/B。
 12. 接受、拒绝、回滚或记录未决状态。达到任务目标后，将最终候选及其包外证据交给交付回归。由模型生成进入本场景时，将候选返回生成工作流完成准确率和独立部署。[交付回归](../delivery-regression/workflow.md)
 
