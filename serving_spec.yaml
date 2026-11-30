@@ -1,6 +1,11 @@
 schema: 1
 task:
-  mode: upgrade  # Use generate for a new service; upgrade continues the existing-serving Module.
+  mode: optimize  # Use generate for a new service or optimize for an existing service.
+existing_service:
+  # Required in optimize mode. The argv runs from source_root in the selected environment.
+  source_root: /absolute/path/to/existing-serving
+  source_revision: <git-commit-or-source-digest>
+  command: ["./run.sh"]
 model:
   # External read-only checkpoint directory, including config, tokenizer and real shards.
   model_root: /absolute/path/to/models/Qwen3.8-27B
@@ -111,7 +116,8 @@ performance:
   latency_statistics: [p50, p95]
   max_slowdown: 1.0
 accuracy:
-  # Evaluate a frozen 60-question subset after performance acceptance, then the full split.
+  # Evaluate the full split after performance acceptance.
+  split: test
   dataset_config: gsm8k_gen_0_shot_cot_chat_prompt.py
   max_out_len: 2048
   client_concurrency: 32

@@ -7,17 +7,17 @@
 ## 阶段
 
 1. 读取 `TASK_INPUT`、源码、权重、runtime、拓扑、请求和验收合同。
-2. 建立通过正确性门禁的原始服务 baseline。
-3. 使用 vLLM-Ascend 或任务指定实现建立匹配对照。
+2. `task.mode: optimize` 时按 `existing_service` 的源码、版本和 argv 复现已有服务。从模型生成场景进入时，使用该场景已通过功能准入的定制服务。核对普通和流式 API、状态、batch、缓存、停止和资源回收，将通过正确性检查的版本作为只读 baseline。
+3. 使用 vLLM-Ascend 或任务指定实现建立匹配对照。生成场景已有同一制品、同一环境和请求合同的基线证据时，核验后复用。
 4. 运行 validation/serving/ 的静态和运行时检查，确认候选服务仍支持输入要求的 API、CLI、metrics、生命周期和 serving 特性。
 5. 读取 Serving Profile 设计、diagnostics/pypto-serving-profiling.md、diagnostics/e2e-trace.md 和当前症状对应的诊断。
 6. 按固定 warmup 启动 bounded profile window，生成 serving trace 和每个实际 rank 的 Simpler Host STRACE。
 7. 检查 trace 完整性，关联请求、batch、invocation、rank、device 和 task，形成一个可证伪的瓶颈假设。
-8. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制。
-9. 在隔离编辑面实施一个候选。
+8. 从通用 serving 设计或 PyPTO kernel 优化技能中选择一个与瓶颈匹配的机制，记录预期收益和代价。
+9. 在隔离编辑面实施候选。每轮只改变一个机制，冻结输入、reference、容差、指标定义和验收门槛。
 10. 运行受影响的 correctness、state、capacity、failure regression 和 validation/serving/ 特性回归。
-11. 关闭诊断插桩，在原请求合同上做 clean A/B。
-12. 接受、拒绝、回滚或记录未决状态。
+11. 关闭诊断插桩，使用相同请求、状态、设备和统计口径做 clean A/B。
+12. 接受、拒绝、回滚或记录未决状态。达到任务目标后，将最终候选及其包外证据交给交付回归。由模型生成进入本场景时，将候选返回生成工作流完成准确率和独立部署。[交付回归](../delivery-regression/workflow.md)
 
 ## Serving 与 Kernel 交接
 

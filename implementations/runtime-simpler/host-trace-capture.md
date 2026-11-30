@@ -15,7 +15,7 @@ tags: ["simpler", "strace", "host", "chrome", "trace"]
 
 ## 合并
 
-serving 端使用显式 profile，native 端使用 raw Host STRACE 或可信 converter 的 Host swimlane。准备 manifest、role、rank map、window、clock domain、capture validation 和 mapping evidence，再运行 `validation/scripts/render_serving_strace.py`。
+serving 端使用显式 profile，native 端使用 raw Host STRACE 或可信 converter 的 Host swimlane。准备 manifest、role、rank map、window、clock domain、capture validation 和 mapping evidence，再运行 `scripts/render_serving_strace.py`。
 
 ## 关闭和失败
 

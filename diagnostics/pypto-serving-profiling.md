@@ -21,7 +21,7 @@ TTFT、TPOT、ITL、goodput 或设备利用率低，原因可能来自请求排�
 2. 采集显式 serving profile，覆盖 request、scheduler、worker、runtime 和 SSE 生命周期。
 3. 采集每个实际 rank 的 Host STRACE，确认 PID/TID、rank/device 映射、host monotonic 时钟、单位和丢失计数。
 4. 关联 `request_id → batch_id → invocation_id → rank/device/task`，区分 pure P、pure D、mixed、draft、verify 和 restore。
-5. 使用根目录 `validation/scripts/render_serving_strace.py` 生成同一 Host 时间轴，用 `validation/scripts/trace_tools.py` 检查类别、关联字段、rank coverage、capture close 和 loss。
+5. 使用根目录 `scripts/render_serving_strace.py` 生成同一 Host 时间轴，用 `scripts/trace_tools.py` 检查类别、关联字段、rank coverage、capture close 和 loss。
 
 ## 归因规则
 
