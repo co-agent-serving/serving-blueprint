@@ -24,7 +24,8 @@ previously activated shell environment for an effect of the activation step.
 Use that interpreter's `python -m pip` throughout.
 
 Read the complete PTO-ISA revision, PTOAS version and applicable package
-digests from the task's version manifest. Missing or malformed pins,
+digests from the task's version manifest or the verified PyPTO source as
+specified by the task. Missing or malformed pins,
 unsupported Python/architecture wheels or unmet source requirements are gaps to
 resolve; do not substitute the newest release.
 
@@ -45,24 +46,37 @@ resolve; do not substitute the newest release.
 
    This installs the selected Simpler runtime. Handle stale local runtime build
    directories with the same preservation rule.
-3. Select the `PTOAS_VERSION` release from
-   the task-approved package source, download the wheel matching the selected
-   Python ABI and Linux architecture outside the package, and verify the
-   applicable pin digest. If the manifest has no digest, use the package
-   source's published digest and record its origin. Install the exact file:
+3. Use the pinned `PTOAS_VERSION` to find the matching release on
+   [PTOAS Releases](https://github.com/hw-native-sys/PTOAS/releases), or use the
+   package source explicitly specified by the task. Choose the wheel whose
+   Python, ABI and Linux platform tags appear in the activated interpreter's
+   `python -m pip debug --verbose` output. Use the task's SHA-256 pin if provided,
+   otherwise use the digest published for that exact release asset. Set
+   `PTOAS_WHEEL_URL` to the asset's download URL, `PTOAS_WHEEL_PATH` to a path
+   outside the delivery package with the original wheel filename, and
+   `PTOAS_WHEEL_SHA256` to the expected digest.
 
    ```bash
-   python -m pip install <verified-ptoas-wheel>
+   mkdir -p "$(dirname -- "$PTOAS_WHEEL_PATH")" &&
+     curl --fail --location --output "$PTOAS_WHEEL_PATH" "$PTOAS_WHEEL_URL" &&
+     printf '%s  %s\n' "$PTOAS_WHEEL_SHA256" "$PTOAS_WHEEL_PATH" | sha256sum --check &&
+     python -m pip install "$PTOAS_WHEEL_PATH"
    ```
+
+   Record the release tag, wheel URL and filename, expected SHA-256, digest
+   source and verification result in external task evidence. Keep the wheel
+   and pip cache outside the delivery package.
 
 Do not let pip choose a different compiler/runtime version implicitly.
 
 ## Verify the installed stack
 
-In the same environment, import `pypto` and `simpler`, confirm installed PTOAS
-matches the selected version, and inspect actual import/install origins. PyPTO
-must come from the selected source or package, Simpler from its pinned runtime
-source, and PTO-ISA from the recorded revision.
+In the same environment, import `pypto` and `simpler` and inspect their actual
+import origins. PyPTO must come from the selected source or package, Simpler
+from its pinned runtime source, and PTO-ISA from the recorded revision. Use
+`command -v ptoas`, `ptoas --version` and `python -m pip show ptoas` to confirm
+that the CLI and installed distribution resolve in the activated environment
+and match the pinned version.
 
 Save environment identity, Python version, component versions/origins, PyPTO and
 ISA revisions, wheel name/digest, commands and exit codes in external task
