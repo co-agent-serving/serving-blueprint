@@ -20,6 +20,7 @@
 | 生成 serving profile | [Serving Profile](profile/README.md)、[异步下发](runtime/async-dispatch.md) | serving trace、Simpler Host STRACE、身份关联和 Host 时间轴 |
 | 验证 PyPTO 模型精度 | [模型精度验证](model-validation/README.md) | 组件数值、整网状态和完整数据集的分层精度证据 |
 | 审查候选路径 | [现有模型的接入模式](model-integration/reference-integrations.md) | 与目标产物和 runtime 对齐的能力判断 |
+| 接入或审查约束输出 | [约束输出](model-integration/constrained-output.md) | 掩码 ABI、device/host 分层、投机截断与混跑不降级证据 |
 
 先用真实权重跑通同步基线，再在同一 ABI 上加入 spec 所需的并行、动态形状与异步能力。每项能力分别记录已编译、已在目标设备验证、未覆盖或受限的情况。最终回到[验证流程](../../validation/README.md)，将结果绑定到同一权重、编译产物、runtime 和 rank 拓扑。
 
