@@ -1,0 +1,1660 @@
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/aicpu/aicpu_executor.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/aicpu/aicpu_executor.cpp
+index 8614faec3..00d13a87b 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/aicpu/aicpu_executor.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/aicpu/aicpu_executor.cpp
+@@ -1084,7 +1084,7 @@ void AicpuExecutor::snapshot_run_terminal(Runtime *runtime) {
+ 
+     const uint8_t *payload = nullptr;
+     size_t payload_bytes = 0;
+-    if (selection.verdict == DeviceRunVerdict::Error && runtime != nullptr) {
++    if (selection.verdict != DeviceRunVerdict::None && runtime != nullptr) {
+         void *sm = runtime->get_gm_sm_ptr();
+         if (sm != nullptr) {
+             // The header is reset by whichever run occupies the arena next, so
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/host/runtime_maker.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/host/runtime_maker.cpp
+index dbc9f1fbf..293363f6b 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/host/runtime_maker.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/host/runtime_maker.cpp
+@@ -38,8 +38,11 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ #include <sys/time.h>
++#include <sys/file.h>
++#include <unistd.h>
+ 
+ #include <cerrno>
++#include <cstdio>
+ #include <cinttypes>
+ #include <cstddef>
+ #include <cstdint>
+@@ -273,6 +276,37 @@ static int32_t read_published_run_status(const HostApi *api, SharedMemoryHeader
+     return runtime_status_from_error_codes(orch_error_code, sched_error_code);
+ }
+ 
++static void append_causal_timewarp_result(const SharedMemoryHeader &header) {
++    const char *path = std::getenv("PYPTO_CAUSAL_TIMEWARP_RESULTS");
++    if (path == nullptr || path[0] == '\0') return;
++
++    FILE *stream = std::fopen(path, "a");
++    if (stream == nullptr) {
++        LOG_ERROR("cannot open causal timewarp result path %s: errno=%d", path, errno);
++        return;
++    }
++    const int fd = fileno(stream);
++    if (flock(fd, LOCK_EX) != 0) {
++        LOG_ERROR("cannot lock causal timewarp result path %s: errno=%d", path, errno);
++        std::fclose(stream);
++        return;
++    }
++    std::fprintf(
++        stream,
++        "{\"schema_version\":1,\"pid\":%ld,\"magic\":%" PRIu64
++        ",\"dispatch_identity\":%" PRIu64 ",\"horizon_ticks\":%" PRIu64
++        ",\"modeled_subtasks\":%" PRIu64 ",\"total_subtasks\":%" PRIu64 "}\n",
++        static_cast<long>(getpid()), header.causal_timewarp_magic.load(std::memory_order_relaxed),
++        header.causal_dispatch_identity.load(std::memory_order_relaxed),
++        header.causal_horizon_ticks.load(std::memory_order_relaxed),
++        header.causal_modeled_subtasks.load(std::memory_order_relaxed),
++        header.causal_total_subtasks.load(std::memory_order_relaxed)
++    );
++    std::fflush(stream);
++    flock(fd, LOCK_UN);
++    std::fclose(stream);
++}
++
+ static void release_run_tensor_leases(Runtime *runtime, const HostApi *api) {
+     const TensorLeaseReleaseCounts counts = release_tensor_leases(runtime->tensor_leases_, api);
+     LOG_DEBUG(
+@@ -1043,15 +1077,19 @@ extern "C" int copy_back_run_outputs_impl(const Runtime *runtime, const HostApi
+     // fence. A run that published none keeps the execution error its caller
+     // already holds, which is a status without the device-side detail rather
+     // than a success.
+-    if (execution_rc != 0 && launched != 0) {
++    const bool causal_result_requested = std::getenv("PYPTO_CAUSAL_TIMEWARP_RESULTS") != nullptr;
++    if ((execution_rc != 0 || causal_result_requested) && launched != 0) {
+         runtime_status = read_published_run_status(api, &host_header);
+-        if (runtime_status == 0) {
++        if (execution_rc != 0 && runtime_status == 0) {
+             LOG_WARN(
+                 "this run published no terminal record; its execution status stands and the device-side detail is "
+                 "in the device log"
+             );
+         }
+     }
++    if (causal_result_requested && launched != 0) {
++        append_causal_timewarp_result(host_header);
++    }
+     if (runtime_status != 0) {
+         int32_t orch_error_code = host_header.orch_error_code.load(std::memory_order_relaxed);
+         int32_t sched_error_code = host_header.sched_error_code.load(std::memory_order_relaxed);
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/async_wait.h b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/async_wait.h
+index 3674ccfd9..a689f87a1 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/async_wait.h
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/async_wait.h
+@@ -183,6 +183,9 @@ struct AsyncWaitList {
+         int32_t *deferred_release_count{nullptr};
+         int32_t deferred_release_capacity{0};
+         int32_t inline_completed{0};
++        void *causal_context{nullptr};
++        uint32_t (*causal_resolve_callback)(void *, ChipTaskSlotState &, int32_t){nullptr};
++        int32_t causal_thread_idx{0};
+ #if SIMPLER_SCHED_PROFILING
+         int32_t thread_idx{0};
+ #endif
+@@ -305,6 +308,10 @@ struct AsyncWaitList {
+         ,
+         int thread_idx
+ #endif
++        ,
++        void *causal_context = nullptr,
++        uint32_t (*causal_resolve_callback)(void *, ChipTaskSlotState &, int32_t) = nullptr,
++        int32_t causal_thread_idx = 0
+     );
+ 
+     // Report a bounded snapshot of completions that can still block a task.
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/orchestrator.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/orchestrator.cpp
+index ca5482418..27e8b0a2d 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/orchestrator.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/orchestrator.cpp
+@@ -1152,6 +1152,8 @@ static TaskOutputTensors submit_task_common(
+     task.kernel_id[static_cast<int>(SubtaskSlot::AIV1)] = aiv1_kernel_id;
+     task.packed_buffer_base = prepared.alloc_result.packed_base;
+     task.packed_buffer_end = prepared.alloc_result.packed_end;
++    task.causal_ready_ticks.store(0, std::memory_order_relaxed);
++    task.causal_finish_ticks.store(0, std::memory_order_relaxed);
+ 
+     // fanout_count was already incremented per live producer inside
+     // append_fanin_or_fail, atomically with the consumed/generation check under
+@@ -1197,6 +1199,25 @@ static TaskOutputTensors submit_task_common(
+ 
+     payload.init(args, result, prepared.alloc_result, layout);
+ 
++    // Seed the causal-ready frontier from producers that completed before this
++    // consumer was wired. Live WAIT producers propagate their final frontier in
++    // SchedulerState::on_task_complete below.
++    uint64_t causal_ready = 0;
++    for_each_fanin_slot_state(payload, [&](ChipTaskSlotState *producer, DepFlags flags) {
++        if (dep_has_wait(flags) && producer->task != nullptr) {
++            causal_ready = std::max(
++                causal_ready, static_cast<uint64_t>(
++                    producer->task->causal_finish_ticks.load(std::memory_order_acquire)
++                )
++            );
++        }
++    });
++    if (causal_ready > UINT32_MAX) {
++        orch->report_fatal(SIMPLER_ERROR_INVALID_ARGS, __FUNCTION__, "causal ready tick overflow");
++        return result;
++    }
++    task.causal_ready_ticks.store(static_cast<uint32_t>(causal_ready), std::memory_order_release);
++
+     // Dispatch predicate: resolve the (tensor, indices) to an absolute GM address
+     // now so the scheduler can read it at the dispatch point with a single load,
+     // no Arg/simpler::tmr::Tensor access. Both branches write predicate.op explicitly because
+@@ -1470,6 +1491,8 @@ TaskOutputTensors OrchestratorState::alloc_tensors(const CoreTaskArgs &args) {
+     task.kernel_id[static_cast<int>(SubtaskSlot::AIV1)] = INVALID_KERNEL_ID;
+     task.packed_buffer_base = prepared.alloc_result.packed_base;
+     task.packed_buffer_end = prepared.alloc_result.packed_end;
++    task.causal_ready_ticks.store(0, std::memory_order_relaxed);
++    task.causal_finish_ticks.store(0, std::memory_order_relaxed);
+ 
+     TaskOutputTensors outputs;
+     outputs.set_task_id(prepared.task_id);
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/runtime_types.h b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/runtime_types.h
+index 4032859b7..c097fb504 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/runtime_types.h
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/runtime_types.h
+@@ -237,11 +237,14 @@ struct TaskDescriptor {
+     // Packed output buffer (all outputs packed into single contiguous buffer)
+     void *packed_buffer_base;  // Start of packed buffer in GM Heap
+     void *packed_buffer_end;   // End of packed buffer (for heap reclamation)
++
++    // Per-task batch-local causal ticks. 32 bits at 50 MHz covers ~85.9s,
++    // comfortably above one compiled child dispatch; overflow fails closed.
++    std::atomic<uint32_t> causal_ready_ticks;
++    std::atomic<uint32_t> causal_finish_ticks;
+ };
+ 
+-// A 4-byte alignment pad follows kernel_id[3]; the scheduler and shared-memory
+-// ABI depend on the descriptor size and packed_buffer_base offset staying fixed.
+-static_assert(sizeof(TaskDescriptor) == 40, "TaskDescriptor size is part of the shared-memory ABI");
++static_assert(sizeof(TaskDescriptor) == 48, "TaskDescriptor size is part of the shared-memory ABI");
+ static_assert(offsetof(TaskDescriptor, packed_buffer_base) == 24, "packed_buffer_base offset must be unchanged");
+ 
+ // =============================================================================
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler.h b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler.h
+index 80f06797d..78bc11ce0 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler.h
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler.h
+@@ -32,6 +32,7 @@
+ #include <atomic>
+ #include "common/core_type.h"
+ #include "common/memory_barrier.h"
++#include "common/platform_config.h"
+ #include "utils/device_arena.h"
+ #include "aicpu/platform_regs.h"  // get_reg_ptr / RegId for the early-dispatch doorbell
+ #include "async_wait.h"
+@@ -515,6 +516,12 @@ struct SchedulerState {
+ 
+     alignas(64) std::atomic<uint32_t> advance_pending_mask;
+ 
++    // Absolute 50 MHz launch tick for the sync_start cohort currently owning
++    // each physical core. The ring owner publishes these immediately before
++    // the matching doorbells, so causal completion can exclude gated wait
++    // without changing TaskDescriptor or TaskPayload layout.
++    alignas(64) std::atomic<uint64_t> causal_sync_launch_ticks[PLATFORM_MAX_CORES]{};
++
+     // Ready queues remain global (scheduling is ring-agnostic)
+     ChipReadyQueue ready_queues[NUM_RESOURCE_SHAPES];
+ 
+@@ -827,11 +834,13 @@ struct SchedulerState {
+     // the NONE->RINGING launch latch and invokes this exactly once after local or
+     // global staging completes, while the corresponding per-core table entries are live.
+     inline void ring_all_staged_doorbells(ChipTaskSlotState &slot_state) {
++        const uint64_t launch_ticks = get_sys_cnt_aicpu();
+         for (int w = 0; w < EARLY_DISPATCH_CORE_MASK_WORDS; w++) {
+             uint64_t bits = slot_state.payload->staged_core_mask[w].load(std::memory_order_seq_cst);
+             while (bits != 0) {
+                 int core_id = w * 64 + __builtin_ctzll(bits);
+                 bits &= bits - 1;
++                causal_sync_launch_ticks[core_id].store(launch_ticks, std::memory_order_release);
+                 ring_one_doorbell(
+                     early_dispatch_doorbell_table[core_id].addr, early_dispatch_doorbell_table[core_id].token
+                 );
+@@ -1254,6 +1263,10 @@ struct SchedulerState {
+         ,
+         int thread_idx
+ #endif
++        ,
++        void *causal_context = nullptr,
++        uint32_t (*causal_edge_resolve)(void *, ChipTaskSlotState &, int32_t) = nullptr,
++        int32_t causal_thread_idx = 0
+     ) {
+ #if SIMPLER_SCHED_PROFILING
+         CompletionStats stats = {0, 0, 0, true};
+@@ -1304,8 +1317,25 @@ struct SchedulerState {
+         // below; their dispatch_fanin propagation is collected here and replayed
+         // after the walk, so no consumer's doorbell waits on a sibling's propagate.
+         EarlyDispatchReleaseSink rel_sink;
++        const uint32_t producer_causal_finish =
++            slot_state.task != nullptr ?
++                slot_state.task->causal_finish_ticks.load(std::memory_order_acquire) :
++                0;
+         while (current != nullptr) {
+             ChipTaskSlotState &consumer_slot = *current->slot_state;
++            uint32_t edge_causal_finish = producer_causal_finish;
++            if (causal_edge_resolve != nullptr) {
++                edge_causal_finish = causal_edge_resolve(causal_context, slot_state, causal_thread_idx);
++            }
++            if (edge_causal_finish != 0 && consumer_slot.task != nullptr) {
++                auto &ready = consumer_slot.task->causal_ready_ticks;
++                uint32_t observed = ready.load(std::memory_order_relaxed);
++                while (observed < edge_causal_finish &&
++                       !ready.compare_exchange_weak(
++                           observed, edge_causal_finish, std::memory_order_release, std::memory_order_relaxed
++                       )) {
++                }
++            }
+ #if SIMPLER_SCHED_PROFILING
+             stats.fanout_edges++;
+             if (release_fanin_and_check_ready(consumer_slot, fanout_atomics, push_wait, &rel_sink)) {
+@@ -1331,6 +1361,32 @@ struct SchedulerState {
+ #endif
+     }
+ 
++    /**
++     * Raise every already-wired consumer's causal-ready frontier without
++     * touching fanin state. Completion service calls this after the normal
++     * fanout walk when resolve work moves the producer's virtual release past
++     * the kernel-completion frontier propagated by on_task_complete().
++     */
++    void propagate_causal_finish(ChipTaskSlotState &slot_state, uint32_t producer_causal_finish) {
++        if (producer_causal_finish == 0) return;
++        slot_state.lock_fanout();
++        DepListEntry *current = slot_state.fanout_head;
++        slot_state.unlock_fanout();
++        while (current != nullptr) {
++            ChipTaskSlotState &consumer_slot = *current->slot_state;
++            if (consumer_slot.task != nullptr) {
++                auto &ready = consumer_slot.task->causal_ready_ticks;
++                uint32_t observed = ready.load(std::memory_order_relaxed);
++                while (observed < producer_causal_finish &&
++                       !ready.compare_exchange_weak(
++                           observed, producer_causal_finish, std::memory_order_release, std::memory_order_relaxed
++                       )) {
++                }
++            }
++            current = current->next;
++        }
++    }
++
+     /**
+      * Cold path: release producers (fanin traversal) + check self for CONSUMED.
+      * Returns the number of retained (DEP_RETAIN) producers actually released —
+@@ -1430,9 +1486,13 @@ AsyncWaitList::try_inline_complete_locked(AsyncWaitList::DrainCompletionSink &si
+     // Return value (CompletionStats / consumer-walk count) discarded:
+     // async-wait drain path has no Resolve swimlane bar attached.
+ #if SIMPLER_SCHED_PROFILING
+-    (void)sink.sched->on_task_complete(slot_state, sink.thread_idx);
++    (void)sink.sched->on_task_complete(
++        slot_state, sink.thread_idx, sink.causal_context, sink.causal_resolve_callback, sink.causal_thread_idx
++    );
+ #else
+-    (void)sink.sched->on_task_complete(slot_state);
++    (void)sink.sched->on_task_complete(
++        slot_state, sink.causal_context, sink.causal_resolve_callback, sink.causal_thread_idx
++    );
+ #endif
+     if (*sink.deferred_release_count >= sink.deferred_release_capacity) {
+         while (*sink.deferred_release_count > 0) {
+@@ -1458,6 +1518,10 @@ inline AsyncPollResult AsyncWaitList::poll_and_complete(
+     ,
+     int thread_idx
+ #endif
++    ,
++    void *causal_context,
++    uint32_t (*causal_resolve_callback)(void *, ChipTaskSlotState &, int32_t),
++    int32_t causal_thread_idx
+ ) {
+     AsyncPollResult result;
+     if (!try_lock()) return result;
+@@ -1467,6 +1531,9 @@ inline AsyncPollResult AsyncWaitList::poll_and_complete(
+     sink.deferred_release_slot_states = deferred_release_slot_states;
+     sink.deferred_release_count = &deferred_release_count;
+     sink.deferred_release_capacity = deferred_release_capacity;
++    sink.causal_context = causal_context;
++    sink.causal_resolve_callback = causal_resolve_callback;
++    sink.causal_thread_idx = causal_thread_idx;
+ #if SIMPLER_SCHED_PROFILING
+     sink.thread_idx = thread_idx;
+ #endif
+@@ -1511,9 +1578,13 @@ inline AsyncPollResult AsyncWaitList::poll_and_complete(
+             // Return value (CompletionStats / consumer-walk count) discarded:
+             // deferred-completion drain has no Resolve swimlane bar attached.
+ #if SIMPLER_SCHED_PROFILING
+-            (void)sched->on_task_complete(*entry.slot_state, thread_idx);
++            (void)sched->on_task_complete(
++                *entry.slot_state, thread_idx, causal_context, causal_resolve_callback, causal_thread_idx
++            );
+ #else
+-            (void)sched->on_task_complete(*entry.slot_state);
++            (void)sched->on_task_complete(
++                *entry.slot_state, causal_context, causal_resolve_callback, causal_thread_idx
++            );
+ #endif
+             // Drain deferred_release in place when the buffer fills — same
+             // overflow-drain idiom used by complete_slot_task's inline path
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_cold_path.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_cold_path.cpp
+index 52d786d81..3bc41e824 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_cold_path.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_cold_path.cpp
+@@ -1223,6 +1223,20 @@ int32_t SchedulerContext::pre_handshake_init(
+     // Zero all per-core execution state before handshake
+     memset(core_exec_states_, 0, sizeof(core_exec_states_));
+     memset(retirement_state_, 0, sizeof(retirement_state_));
++    memset(causal_core_physical_frontier_ticks_, 0, sizeof(causal_core_physical_frontier_ticks_));
++    memset(causal_core_virtual_frontier_ticks_, 0, sizeof(causal_core_virtual_frontier_ticks_));
++    memset(causal_core_offset_ticks_, 0, sizeof(causal_core_offset_ticks_));
++    memset(causal_running_dispatch_ticks_, 0, sizeof(causal_running_dispatch_ticks_));
++    memset(causal_pending_dispatch_ticks_, 0, sizeof(causal_pending_dispatch_ticks_));
++    memset(causal_running_virtual_dispatch_ticks_, 0, sizeof(causal_running_virtual_dispatch_ticks_));
++    memset(causal_pending_virtual_dispatch_ticks_, 0, sizeof(causal_pending_virtual_dispatch_ticks_));
++    memset(causal_scheduler_virtual_frontier_ticks_, 0, sizeof(causal_scheduler_virtual_frontier_ticks_));
++    memset(causal_scheduler_service_checkpoint_ticks_, 0, sizeof(causal_scheduler_service_checkpoint_ticks_));
++    causal_scheduler_service_clock_enabled_.store(false, std::memory_order_release);
++    causal_scheduler_service_clock_mode_.store(
++        static_cast<uint8_t>(CausalSchedulerClockMode::LEGACY_CORE_OFFSET), std::memory_order_release
++    );
++    causal_origin_ticks_ = get_sys_cnt_aicpu();
+ 
+     // Wire thread/transition configuration that handshake/assign need to read.
+     aicpu_thread_num_ = aicpu_thread_num;
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_completion.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_completion.cpp
+index 5845499f2..afc078c18 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_completion.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_completion.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include <algorithm>
+ #include <cinttypes>
++#include <limits>
+ 
+ #include "common/unified_log.h"
+ #include "aicpu/device_time.h"
+@@ -19,6 +20,7 @@
+ #include "common/chip_swimlane_profiling.h"
+ #include "common/memory_barrier.h"
+ #include "common/platform_config.h"
++#include "callable.h"
+ #include "runtime_core.h"
+ #include "runtime.h"
+ #include "spin_hint.h"
+@@ -34,6 +36,23 @@
+ 
+ namespace {
+ inline constexpr int32_t DEFERRED_RELEASE_CAP = 256;
++inline constexpr uint32_t CAUSAL_METADATA_MAGIC = 0x50595457U;
++inline constexpr uint32_t CAUSAL_METADATA_INDEPENDENT_SCHEDULER_CLOCK_MAGIC = 0x50595458U;
++inline constexpr uint32_t CAUSAL_METADATA_SCHEDULER_SERVICE_CLOCK_MAGIC = 0x50595459U;
++inline constexpr uint32_t CAUSAL_METADATA_CAUSAL_SERVICE_CLOCK_MAGIC = 0x5059545aU;
++inline constexpr uint32_t CAUSAL_METADATA_VIRTUAL_RELEASE_CLOCK_MAGIC = 0x5059545bU;
++inline constexpr uint32_t CAUSAL_METADATA_VIRTUAL_RELEASE_SELECTIVE_CLOCK_MAGIC = 0x5059545cU;
++inline constexpr uint32_t CAUSAL_METADATA_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC = 0x5059545dU;
++inline constexpr uint32_t CAUSAL_METADATA_EDGE_BOUNDARY_INSERTION_MAGIC = 0x5059545eU;
++inline constexpr int32_t CAUSAL_METADATA_FIRST_SLOT = 28;
++
++template <typename T>
++inline void atomic_max_relaxed(std::atomic<T> &target, T value) {
++    T current = target.load(std::memory_order_relaxed);
++    while (current < value &&
++           !target.compare_exchange_weak(current, value, std::memory_order_relaxed, std::memory_order_relaxed)) {
++    }
++}
+ }
+ 
+ // Pure function: read register result -> SlotTransition (no side effects).
+@@ -82,10 +101,391 @@ SlotTransition SchedulerContext::decide_slot_transition(
+     return t;
+ }
+ 
++// Register one real physical completion in the batch-local causal timeline.
++// The completion path is the first point shared by normal and early-dispatched
++// tasks where the exact core, subslot, dependency-ready state, and real control
++// flow position are all final.
++SchedulerContext::CausalKernelMetadata SchedulerContext::read_causal_kernel_metadata(int32_t func_id) {
++    CausalKernelMetadata result;
++    if (func_id < 0) return result;
++
++    const uint64_t callable_addr = get_function_bin_addr(func_id);
++    if (callable_addr == 0) return result;
++
++    const CoreCallable *callable = reinterpret_cast<const CoreCallable *>(callable_addr);
++    const uint32_t *metadata =
++        reinterpret_cast<const uint32_t *>(&callable->signature_[CAUSAL_METADATA_FIRST_SLOT]);
++    if (metadata[0] != CAUSAL_METADATA_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_INDEPENDENT_SCHEDULER_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_SCHEDULER_SERVICE_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_CAUSAL_SERVICE_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_VIRTUAL_RELEASE_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_VIRTUAL_RELEASE_SELECTIVE_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC &&
++        metadata[0] != CAUSAL_METADATA_EDGE_BOUNDARY_INSERTION_MAGIC) {
++        return result;
++    }
++
++    const uint32_t checksum = metadata[0] ^ metadata[1] ^ metadata[2] ^ static_cast<uint32_t>(func_id);
++    if (metadata[3] != checksum) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return result;
++    }
++
++    result.duration_ticks = metadata[1];
++    result.dispatch_identity = metadata[2];
++    result.modeled = true;
++    if (metadata[0] == CAUSAL_METADATA_INDEPENDENT_SCHEDULER_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::INDEPENDENT_PHYSICAL_ORIGIN;
++    } else if (metadata[0] == CAUSAL_METADATA_SCHEDULER_SERVICE_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    } else if (metadata[0] == CAUSAL_METADATA_CAUSAL_SERVICE_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    } else if (metadata[0] == CAUSAL_METADATA_VIRTUAL_RELEASE_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    } else if (metadata[0] == CAUSAL_METADATA_VIRTUAL_RELEASE_SELECTIVE_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    } else if (metadata[0] == CAUSAL_METADATA_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    } else if (metadata[0] == CAUSAL_METADATA_EDGE_BOUNDARY_INSERTION_MAGIC) {
++        result.clock_mode = CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION;
++        causal_scheduler_service_clock_enabled_.store(true, std::memory_order_release);
++        causal_scheduler_service_clock_mode_.store(
++            static_cast<uint8_t>(result.clock_mode), std::memory_order_release
++        );
++    }
++    return result;
++}
++
++void SchedulerContext::begin_causal_scheduler_service(int32_t thread_idx) {
++    if (thread_idx < 0 || thread_idx >= MAX_AICPU_THREADS) return;
++    causal_scheduler_service_checkpoint_ticks_[thread_idx] = get_sys_cnt_aicpu();
++}
++
++uint64_t SchedulerContext::advance_causal_scheduler_service(
++    int32_t thread_idx, uint64_t causal_floor_ticks, bool publish_horizon
++) {
++    if (thread_idx < 0 || thread_idx >= MAX_AICPU_THREADS ||
++        !causal_scheduler_service_clock_enabled_.load(std::memory_order_acquire)) {
++        return causal_floor_ticks;
++    }
++
++    const uint64_t now = get_sys_cnt_aicpu();
++    uint64_t checkpoint = causal_scheduler_service_checkpoint_ticks_[thread_idx];
++    if (checkpoint == 0 || checkpoint > now) checkpoint = now;
++    const uint64_t elapsed = now - checkpoint;
++    causal_scheduler_service_checkpoint_ticks_[thread_idx] = now;
++    const CausalSchedulerClockMode service_mode = static_cast<CausalSchedulerClockMode>(
++        causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++    );
++    const bool causal_service_mode =
++        service_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER;
++    const bool release_service_mode =
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION;
++    if (causal_service_mode || (release_service_mode && causal_floor_ticks == 0)) {
++        if (causal_floor_ticks == 0) return causal_scheduler_virtual_frontier_ticks_[thread_idx];
++        if (elapsed > UINT32_MAX || causal_floor_ticks > UINT32_MAX - elapsed) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            sched_->sm_header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return causal_floor_ticks;
++        }
++        const uint64_t frontier = causal_floor_ticks + elapsed;
++        causal_scheduler_virtual_frontier_ticks_[thread_idx] =
++            std::max(causal_scheduler_virtual_frontier_ticks_[thread_idx], frontier);
++        if (publish_horizon) atomic_max_relaxed(sched_->sm_header->causal_horizon_ticks, frontier);
++        return frontier;
++    }
++
++    if (service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER) {
++        // Work-budget frontier: the thread's virtual availability advances only
++        // by measured active service work, and the caller's floor gates the
++        // returned frontier but never drags the budget up the kernel chain.
++        // Scheduler service therefore overlaps with kernel execution and delays
++        // a consumer only when the thread's cumulative work backlog exceeds the
++        // event's virtual time; the poll path above already discards idle waits.
++        uint64_t &budget = causal_scheduler_virtual_frontier_ticks_[thread_idx];
++        if (elapsed > UINT32_MAX || budget > UINT32_MAX - elapsed) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            sched_->sm_header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return causal_floor_ticks;
++        }
++        budget += elapsed;
++        const uint64_t frontier = std::max(causal_floor_ticks, budget);
++        if (publish_horizon) atomic_max_relaxed(sched_->sm_header->causal_horizon_ticks, frontier);
++        return frontier;
++    }
++
++    const uint64_t base = std::max(causal_scheduler_virtual_frontier_ticks_[thread_idx], causal_floor_ticks);
++    if (elapsed > UINT32_MAX || base > UINT32_MAX - elapsed) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return base;
++    }
++    const uint64_t frontier = base + elapsed;
++    causal_scheduler_virtual_frontier_ticks_[thread_idx] = frontier;
++    if (publish_horizon) atomic_max_relaxed(sched_->sm_header->causal_horizon_ticks, frontier);
++    return frontier;
++}
++
++uint64_t SchedulerContext::predict_causal_subtask_finish(
++    ChipTaskSlotState &slot_state, SubtaskSlot subslot, int32_t core_id, uint64_t virtual_dispatch_ticks
++) {
++    if (core_id < 0 || core_id >= RUNTIME_MAX_WORKER || slot_state.task == nullptr) {
++        return std::numeric_limits<uint64_t>::max();
++    }
++    const int32_t func_id = slot_state.task->kernel_id[static_cast<int32_t>(subslot)];
++    const CausalKernelMetadata metadata = read_causal_kernel_metadata(func_id);
++    if (!metadata.modeled ||
++        (metadata.clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER &&
++         metadata.clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++         metadata.clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER &&
++         metadata.clock_mode != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION)) {
++        return std::numeric_limits<uint64_t>::max();
++    }
++    const uint64_t ready_ticks = slot_state.task->causal_ready_ticks.load(std::memory_order_acquire);
++    const uint64_t start_ticks =
++        std::max({virtual_dispatch_ticks, ready_ticks, causal_core_virtual_frontier_ticks_[core_id]});
++    if (metadata.duration_ticks > UINT32_MAX || start_ticks > UINT32_MAX - metadata.duration_ticks) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return std::numeric_limits<uint64_t>::max();
++    }
++    return start_ticks + metadata.duration_ticks;
++}
++
++uint64_t SchedulerContext::record_causal_subtask_completion(
++    ChipTaskSlotState &slot_state, SubtaskSlot subslot, int32_t core_id, uint64_t dispatch_ticks,
++    uint64_t virtual_dispatch_ticks, CausalSchedulerClockMode &clock_mode
++) {
++    clock_mode = CausalSchedulerClockMode::LEGACY_CORE_OFFSET;
++    if (core_id < 0 || core_id >= RUNTIME_MAX_WORKER || slot_state.payload == nullptr || slot_state.task == nullptr) {
++        return 0;
++    }
++
++    const int32_t func_id = slot_state.task->kernel_id[static_cast<int32_t>(subslot)];
++    const CausalKernelMetadata metadata = read_causal_kernel_metadata(func_id);
++    clock_mode = metadata.clock_mode;
++    uint64_t duration_ticks = metadata.duration_ticks;
++
++    TaskDescriptor &task = *slot_state.task;
++    const uint64_t physical_finish_ticks = get_sys_cnt_aicpu() - causal_origin_ticks_;
++    if (dispatch_ticks > physical_finish_ticks) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return 0;
++    }
++    uint64_t physical_start_ticks = std::max(dispatch_ticks, causal_core_physical_frontier_ticks_[core_id]);
++    if (slot_state.task_attrs.requires_sync_start() &&
++        slot_state.payload->early_dispatch_launch_state.load(std::memory_order_acquire) ==
++            EARLY_DISPATCH_LAUNCH_COMPLETE) {
++        const uint64_t launch_ticks = sched_->causal_sync_launch_ticks[core_id].load(std::memory_order_acquire);
++        if (launch_ticks < causal_origin_ticks_) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            sched_->sm_header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return 0;
++        }
++        physical_start_ticks = std::max(physical_start_ticks, launch_ticks - causal_origin_ticks_);
++    }
++    if (physical_start_ticks > physical_finish_ticks) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return 0;
++    }
++    const uint64_t physical_duration_ticks = physical_finish_ticks - physical_start_ticks;
++    if (!metadata.modeled) duration_ticks = physical_duration_ticks;
++
++    uint64_t virtual_wall_ticks = 0;
++    if (clock_mode == CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER ||
++        clock_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER ||
++        clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++        clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++        clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++        clock_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION) {
++        virtual_wall_ticks = virtual_dispatch_ticks;
++    } else if (clock_mode == CausalSchedulerClockMode::INDEPENDENT_PHYSICAL_ORIGIN) {
++        virtual_wall_ticks = physical_start_ticks;
++    } else {
++        const int64_t translated =
++            static_cast<int64_t>(physical_start_ticks) + causal_core_offset_ticks_[core_id];
++        if (translated < 0) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            sched_->sm_header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return 0;
++        }
++        virtual_wall_ticks = static_cast<uint64_t>(translated);
++    }
++
++    const uint64_t ready_ticks = task.causal_ready_ticks.load(std::memory_order_acquire);
++    const uint64_t start_ticks =
++        std::max({virtual_wall_ticks, ready_ticks, causal_core_virtual_frontier_ticks_[core_id]});
++    const uint64_t finish_ticks = start_ticks + duration_ticks;
++    if (finish_ticks > UINT32_MAX) {
++        int32_t expected = SIMPLER_ERROR_NONE;
++        sched_->sm_header->sched_error_code.compare_exchange_strong(
++            expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++        );
++        completed_.store(true, std::memory_order_release);
++        return 0;
++    }
++    causal_core_physical_frontier_ticks_[core_id] = physical_finish_ticks;
++    causal_core_virtual_frontier_ticks_[core_id] = finish_ticks;
++    if (clock_mode == CausalSchedulerClockMode::LEGACY_CORE_OFFSET) {
++        causal_core_offset_ticks_[core_id] =
++            static_cast<int64_t>(finish_ticks) - static_cast<int64_t>(physical_finish_ticks);
++    }
++    atomic_max_relaxed(task.causal_finish_ticks, static_cast<uint32_t>(finish_ticks));
++
++    SharedMemoryHeader *header = sched_->sm_header;
++    atomic_max_relaxed(header->causal_horizon_ticks, finish_ticks);
++    header->causal_total_subtasks.fetch_add(1, std::memory_order_relaxed);
++    if (metadata.modeled) {
++        uint64_t observed_identity = header->causal_dispatch_identity.load(std::memory_order_acquire);
++        if (observed_identity == 0) {
++            header->causal_dispatch_identity.compare_exchange_strong(
++                observed_identity, static_cast<uint64_t>(metadata.dispatch_identity),
++                std::memory_order_acq_rel, std::memory_order_acquire
++            );
++        }
++        if (observed_identity != 0 && observed_identity != metadata.dispatch_identity) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return 0;
++        }
++        uint64_t result_magic = CAUSAL_TIMEWARP_RESULT_MAGIC;
++        if (clock_mode == CausalSchedulerClockMode::INDEPENDENT_PHYSICAL_ORIGIN) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_INDEPENDENT_SCHEDULER_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_SCHEDULER_SERVICE_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_CAUSAL_SERVICE_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_SELECTIVE_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC;
++        } else if (clock_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION) {
++            result_magic = CAUSAL_TIMEWARP_RESULT_EDGE_BOUNDARY_INSERTION_MAGIC;
++        }
++        uint64_t observed_magic = header->causal_timewarp_magic.load(std::memory_order_acquire);
++        if (observed_magic == 0) {
++            header->causal_timewarp_magic.compare_exchange_strong(
++                observed_magic, result_magic, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++        }
++        if (observed_magic != 0 && observed_magic != result_magic) {
++            int32_t expected = SIMPLER_ERROR_NONE;
++            header->sched_error_code.compare_exchange_strong(
++                expected, SIMPLER_ERROR_INVALID_ARGS, std::memory_order_acq_rel, std::memory_order_acquire
++            );
++            completed_.store(true, std::memory_order_release);
++            return 0;
++        }
++        header->causal_modeled_subtasks.fetch_add(1, std::memory_order_relaxed);
++    }
++    return finish_ticks;
++}
++
++void SchedulerContext::record_causal_task_resolve(
++    int32_t thread_idx, ChipTaskSlotState &slot_state, CausalSchedulerClockMode clock_mode
++) {
++    if (clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER &&
++        clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++        clock_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER) {
++        if (clock_mode == CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER ||
++            clock_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER) {
++            advance_causal_scheduler_service(thread_idx, 0);
++        }
++        return;
++    }
++
++    const uint64_t release_floor = slot_state.task->causal_finish_ticks.load(std::memory_order_acquire);
++    const uint64_t resolve_frontier = advance_causal_scheduler_service(thread_idx, release_floor);
++    if (resolve_frontier <= UINT32_MAX) {
++        atomic_max_relaxed(slot_state.task->causal_finish_ticks, static_cast<uint32_t>(resolve_frontier));
++        sched_->propagate_causal_finish(slot_state, static_cast<uint32_t>(resolve_frontier));
++    }
++}
++
++uint32_t SchedulerContext::record_causal_edge_resolve(
++    void *context, ChipTaskSlotState &slot_state, int32_t thread_idx
++) {
++    auto *scheduler_context = static_cast<SchedulerContext *>(context);
++    uint32_t producer_finish = slot_state.task->causal_finish_ticks.load(std::memory_order_acquire);
++    const auto clock_mode = static_cast<CausalSchedulerClockMode>(
++        scheduler_context->causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++    );
++    if (clock_mode != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION) return producer_finish;
++
++    const uint64_t edge_frontier = scheduler_context->advance_causal_scheduler_service(
++        thread_idx, producer_finish, true
++    );
++    if (edge_frontier <= UINT32_MAX) {
++        atomic_max_relaxed(slot_state.task->causal_finish_ticks, static_cast<uint32_t>(edge_frontier));
++        producer_finish = slot_state.task->causal_finish_ticks.load(std::memory_order_acquire);
++    }
++    return producer_finish;
++}
++
+ // Complete one slot's task: subtask counting, mixed completion, deferred release, profiling.
+ void SchedulerContext::complete_slot_task(
+     ChipTaskSlotState &slot_state, int32_t expected_reg_task_id, [[maybe_unused]] SubtaskSlot subslot,
+-    [[maybe_unused]] int32_t thread_idx, int32_t core_id, Handshake *hank, int32_t &completed_this_turn,
++    [[maybe_unused]] int32_t thread_idx, int32_t core_id, uint64_t causal_dispatch_ticks,
++    uint64_t causal_virtual_dispatch_ticks, Handshake *hank, int32_t &completed_this_turn,
+     ChipTaskSlotState *deferred_release_slot_states[], int32_t &deferred_release_count
+ #if SIMPLER_DFX
+     ,
+@@ -155,7 +555,42 @@ void SchedulerContext::complete_slot_task(
+         }
+     }
+ 
++    CausalSchedulerClockMode causal_clock_mode = CausalSchedulerClockMode::LEGACY_CORE_OFFSET;
++    const uint64_t causal_kernel_finish = record_causal_subtask_completion(
++        slot_state, subslot, core_id, causal_dispatch_ticks, causal_virtual_dispatch_ticks, causal_clock_mode
++    );
+     bool task_complete = sched_->on_subtask_complete(slot_state);
++    const bool edge_boundary_insertion =
++        causal_clock_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION;
++    const bool local_service_virtual_release =
++        causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++        causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER;
++    if (edge_boundary_insertion) {
++        if (task_complete && causal_kernel_finish != 0) {
++            const uint64_t task_kernel_finish =
++                slot_state.task->causal_finish_ticks.load(std::memory_order_acquire);
++            const uint64_t completion_frontier = advance_causal_scheduler_service(
++                thread_idx, task_kernel_finish, true
++            );
++            if (completion_frontier <= UINT32_MAX) {
++                atomic_max_relaxed(
++                    slot_state.task->causal_finish_ticks, static_cast<uint32_t>(completion_frontier)
++                );
++            }
++        }
++    } else if ((causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER ||
++         causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER ||
++         causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++         causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++         causal_clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER) &&
++        causal_kernel_finish != 0) {
++        const uint64_t service_frontier = advance_causal_scheduler_service(
++            thread_idx, causal_kernel_finish, !local_service_virtual_release
++        );
++        if (task_complete && !local_service_virtual_release && service_frontier <= UINT32_MAX) {
++            atomic_max_relaxed(slot_state.task->causal_finish_ticks, static_cast<uint32_t>(service_frontier));
++        }
++    }
+ 
+ #if SIMPLER_DFX
+     // Sub-block retire that did not finish the slot: record it so the poll
+@@ -203,15 +638,24 @@ void SchedulerContext::complete_slot_task(
+         // profiling-flags-smoke build path where SIMPLER_DFX is OFF and
+         // the Resolve emit below is excluded.
+         [[maybe_unused]] uint32_t consumers_resolved = 0;
++        void *causal_edge_context = edge_boundary_insertion ? this : nullptr;
++        auto causal_edge_resolve = edge_boundary_insertion ? &SchedulerContext::record_causal_edge_resolve : nullptr;
+ #if SIMPLER_SCHED_PROFILING
+         // SCHED_PROFILING variant takes thread_idx for its per-thread atomic
+         // counter side-effects (g_sched_*_atomic_count[thread_idx], consumed
+         // by the otc_* log lines). It returns CompletionStats whose
+         // `fanout_edges` is the consumer-walk count.
+-        consumers_resolved = sched_->on_task_complete(slot_state, thread_idx).fanout_edges;
++        consumers_resolved = sched_->on_task_complete(
++            slot_state, thread_idx, causal_edge_context, causal_edge_resolve, thread_idx
++        ).fanout_edges;
+ #else
+-        consumers_resolved = sched_->on_task_complete(slot_state);
++        consumers_resolved = sched_->on_task_complete(
++            slot_state, causal_edge_context, causal_edge_resolve, thread_idx
++        );
+ #endif
++        if (!edge_boundary_insertion) {
++            record_causal_task_resolve(thread_idx, slot_state, causal_clock_mode);
++        }
+ #if SIMPLER_DFX
+         if (resolve_t0 != 0) {
+             uint64_t resolve_t1 = get_sys_cnt_aicpu();
+@@ -286,6 +730,14 @@ void SchedulerContext::promote_pending_to_running(CoreExecState &core) {
+     core.running_slot_state = core.pending_slot_state;
+     core.running_reg_task_id = core.pending_reg_task_id;
+     core.running_subslot = core.pending_subslot;
++    const int32_t core_id = static_cast<int32_t>(&core - core_exec_states_);
++    // Pending dispatch is queue admission, not service start. Once the prior
++    // running slot is released, promotion is the first point at which this
++    // task owns the physical core. Reset the causal service interval here so
++    // pending/resource wait is represented only by the core/dependency
++    // frontiers and is not charged again as native control execution.
++    causal_running_dispatch_ticks_[core_id] = get_sys_cnt_aicpu() - causal_origin_ticks_;
++    causal_running_virtual_dispatch_ticks_[core_id] = causal_pending_virtual_dispatch_ticks_[core_id];
+ #if SIMPLER_DFX
+     core.running_dispatch_timestamp = core.pending_dispatch_timestamp;
+ #endif
+@@ -307,9 +759,46 @@ void SchedulerContext::check_running_cores_for_completion(
+     auto &chip_swimlane = sched_chip_swimlane_[thread_idx];
+ #endif
+     CoreTracker &tracker = core_trackers_[thread_idx];
++    const CausalSchedulerClockMode service_mode = static_cast<CausalSchedulerClockMode>(
++        causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++    );
++    const bool virtual_release_order =
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++        service_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION;
++    CausalVirtualReleaseOrderKey ordered_cores[RUNTIME_MAX_WORKER];
++    int32_t ordered_count = 0;
+     auto running_core_states = tracker.get_all_running_cores();
+     while (running_core_states.has_value()) {
+-        int32_t bit_pos = running_core_states.pop_first();
++        const int32_t bit_pos = running_core_states.pop_first();
++        const int32_t core_id = tracker.get_core_id_by_offset(bit_pos);
++        uint64_t virtual_finish = 0;
++        if (virtual_release_order) {
++            CoreExecState &core = core_exec_states_[core_id];
++            ChipTaskSlotState *slot = core.running_slot_state;
++            const bool gated =
++                slot != nullptr && slot->payload != nullptr &&
++                slot->payload->early_dispatch_state.load(std::memory_order_relaxed) == EARLY_DISPATCH_STAGING;
++            virtual_finish =
++                gated || slot == nullptr ?
++                    std::numeric_limits<uint64_t>::max() :
++                    predict_causal_subtask_finish(
++                        *slot, core.running_subslot, core_id, causal_running_virtual_dispatch_ticks_[core_id]
++                    );
++        }
++        ordered_cores[ordered_count++] = CausalVirtualReleaseOrderKey{bit_pos, virtual_finish};
++    }
++    if (virtual_release_order) {
++        std::sort(
++            ordered_cores, ordered_cores + ordered_count,
++            [](const CausalVirtualReleaseOrderKey &lhs, const CausalVirtualReleaseOrderKey &rhs) {
++                return causal_virtual_release_precedes(lhs, rhs);
++            }
++        );
++    }
++    for (int32_t ordered_index = 0; ordered_index < ordered_count; ++ordered_index) {
++        int32_t bit_pos = ordered_cores[ordered_index].bit_pos;
+         int32_t core_id = tracker.get_core_id_by_offset(bit_pos);
+         CoreExecState &core = core_exec_states_[core_id];
+ 
+@@ -324,6 +813,7 @@ void SchedulerContext::check_running_cores_for_completion(
+             ChipTaskSlotState *rs = core.running_slot_state;
+             if (rs != nullptr && rs->payload != nullptr &&
+                 rs->payload->early_dispatch_state.load(std::memory_order_relaxed) == EARLY_DISPATCH_STAGING) {
++                if (virtual_release_order && causal_virtual_release_blocks(true, false, false, false)) break;
+                 continue;
+             }
+         }
+@@ -375,7 +865,10 @@ void SchedulerContext::check_running_cores_for_completion(
+         SlotTransition t = decide_slot_transition(
+             reg_task_id, reg_state, core.running_reg_task_id, core.pending_reg_task_id, pending_gated
+         );
+-        if (!t.matched) continue;
++        if (!t.matched) {
++            if (virtual_release_order && causal_virtual_release_blocks(false, false, false, false)) break;
++            continue;
++        }
+ 
+ #if SIMPLER_SCHED_PROFILING
+         if (chip_swimlane.chip_swimlane_enabled && (t.running_done || t.pending_done)) {
+@@ -407,36 +900,35 @@ void SchedulerContext::check_running_cores_for_completion(
+ 
+         // --- Apply phase: execute actions based on transition ---
+ 
+-        // 1. Complete finished tasks (capture pointers before modifying core state)
+-        if (t.pending_done) {
+-            // Task-timing finish: latest FIN observation for a tagged task, folded
+-            // as max. Sampled after the rmb above and before complete_slot_task runs
+-            // fanin / deferred-completion (which may also clear pending_slot_state),
+-            // matching L2's finish_time point. Independent of chip swimlane level, so
+-            // it works in SIMPLER_DFX=0 builds; untagged tasks pay only the compare.
+-            if (core.pending_slot_state->task_attrs.is_timed()) {
+-                aicpu_task_timing_finish(core.pending_slot_state->task_attrs.timing_slot(), thread_idx);
++        // 1. Complete finished tasks in the selected causal order. A pending FIN
++        // implies the running slot completed first, even though both are
++        // observed in the same register sample.
++        if (t.running_done) {
++            if (core.running_slot_state->task_attrs.is_timed()) {
++                aicpu_task_timing_finish(core.running_slot_state->task_attrs.timing_slot(), thread_idx);
+             }
+             complete_slot_task(
+-                *core.pending_slot_state, core.pending_reg_task_id, core.pending_subslot, thread_idx, core_id, hank,
++                *core.running_slot_state, core.running_reg_task_id, core.running_subslot, thread_idx, core_id,
++                causal_running_dispatch_ticks_[core_id], causal_running_virtual_dispatch_ticks_[core_id], hank,
+                 completed_this_turn, deferred_release_slot_states, deferred_release_count
+ #if SIMPLER_DFX
+                 ,
+-                core.pending_dispatch_timestamp, finish_ts
++                core.running_dispatch_timestamp, finish_ts
+ #endif
+             );
+             cur_thread_completed++;
+         }
+-        if (t.running_done) {
+-            if (core.running_slot_state->task_attrs.is_timed()) {
+-                aicpu_task_timing_finish(core.running_slot_state->task_attrs.timing_slot(), thread_idx);
++        if (t.pending_done) {
++            if (core.pending_slot_state->task_attrs.is_timed()) {
++                aicpu_task_timing_finish(core.pending_slot_state->task_attrs.timing_slot(), thread_idx);
+             }
+             complete_slot_task(
+-                *core.running_slot_state, core.running_reg_task_id, core.running_subslot, thread_idx, core_id, hank,
++                *core.pending_slot_state, core.pending_reg_task_id, core.pending_subslot, thread_idx, core_id,
++                causal_pending_dispatch_ticks_[core_id], causal_pending_virtual_dispatch_ticks_[core_id], hank,
+                 completed_this_turn, deferred_release_slot_states, deferred_release_count
+ #if SIMPLER_DFX
+                 ,
+-                core.running_dispatch_timestamp, finish_ts
++                core.pending_dispatch_timestamp, finish_ts
+ #endif
+             );
+             cur_thread_completed++;
+@@ -486,6 +978,12 @@ void SchedulerContext::check_running_cores_for_completion(
+         if (t.running_done) {
+             made_progress = true;
+         }
++        // An ACK-only observation leaves this virtual event unfinished. Since
++        // cores are ordered by modeled finish, retiring a later FIN now would
++        // reintroduce zero-delay replay's physical completion order.
++        if (virtual_release_order &&
++            causal_virtual_release_blocks(false, t.matched, t.running_done, t.pending_done))
++            break;
+     }
+ }
+ 
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_context.h b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_context.h
+index c987f3e3e..2dd1d0bbb 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_context.h
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_context.h
+@@ -189,6 +189,61 @@ private:
+     std::atomic<bool> orchestrator_done_{false};
+     std::atomic<bool> completed_{false};
+     std::atomic<bool> fatal_shutdown_started_{false};
++
++    enum class CausalSchedulerClockMode : uint8_t {
++        LEGACY_CORE_OFFSET = 0,
++        INDEPENDENT_PHYSICAL_ORIGIN = 1,
++        PER_THREAD_SERVICE_FRONTIER = 2,
++        PER_THREAD_CAUSAL_SERVICE_FRONTIER = 3,
++        PER_THREAD_VIRTUAL_RELEASE_FRONTIER = 4,
++        PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER = 5,
++        PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER = 6,
++        PER_EDGE_BOUNDARY_INSERTION = 7,
++    };
++
++    struct CausalKernelMetadata {
++        uint64_t duration_ticks{0};
++        uint32_t dispatch_identity{0};
++        CausalSchedulerClockMode clock_mode{CausalSchedulerClockMode::LEGACY_CORE_OFFSET};
++        bool modeled{false};
++    };
++
++    struct CausalVirtualReleaseOrderKey {
++        int32_t bit_pos;
++        uint64_t virtual_finish;
++    };
++
++    static bool causal_virtual_release_precedes(
++        const CausalVirtualReleaseOrderKey &lhs, const CausalVirtualReleaseOrderKey &rhs
++    ) {
++        return lhs.virtual_finish != rhs.virtual_finish ? lhs.virtual_finish < rhs.virtual_finish :
++                                                         lhs.bit_pos < rhs.bit_pos;
++    }
++
++    static bool causal_virtual_release_blocks(
++        bool gated, bool matched, bool running_done, bool pending_done
++    ) {
++        return gated || !matched || (!running_done && !pending_done);
++    }
++
++    // Per-run batch-local causal timing. A physical core's virtual frontier is
++    // owned by the scheduler thread that owns that core; task ready/finish
++    // frontiers live on TaskDescriptor because fanout propagation follows the real
++    // runtime graph. Ticks use the platform 50 MHz system counter.
++    uint64_t causal_origin_ticks_{0};
++    uint64_t causal_core_physical_frontier_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_core_virtual_frontier_ticks_[RUNTIME_MAX_WORKER]{};
++    int64_t causal_core_offset_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_running_dispatch_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_pending_dispatch_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_running_virtual_dispatch_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_pending_virtual_dispatch_ticks_[RUNTIME_MAX_WORKER]{};
++    uint64_t causal_scheduler_virtual_frontier_ticks_[MAX_AICPU_THREADS]{};
++    uint64_t causal_scheduler_service_checkpoint_ticks_[MAX_AICPU_THREADS]{};
++    std::atomic<bool> causal_scheduler_service_clock_enabled_{false};
++    std::atomic<uint8_t> causal_scheduler_service_clock_mode_{
++        static_cast<uint8_t>(CausalSchedulerClockMode::LEGACY_CORE_OFFSET)
++    };
+     // READY publishes completed initialization, or an opened window on startup
+     // failure. REQUESTED retains an exit request before that publication. Only
+     // the operation adding the second bit owns the core's window and return gate.
+@@ -300,8 +355,12 @@ private:
+         uint64_t reg_addr;
+         uint32_t reg_task_id;
+         int32_t core_offset;
++        int32_t core_id;
+         uint64_t *dispatch_timestamp_slot;
+         int32_t task_timing_slot;  // TASK_TIMING_SLOT_NONE unless the task is tagged
++        uint32_t causal_ready_ticks;
++        bool causal_service_clock;
++        bool to_pending;
+     };
+ 
+     PublishHandle prepare_subtask_to_core(
+@@ -315,6 +374,21 @@ private:
+         if (h.dispatch_timestamp_slot != nullptr) {
+             *h.dispatch_timestamp_slot = dispatch_ts;
+         }
++        if (h.causal_service_clock) {
++            const auto service_mode = static_cast<CausalSchedulerClockMode>(
++                causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++            );
++            const uint64_t virtual_dispatch_ticks = advance_causal_scheduler_service(
++                thread_idx, h.causal_ready_ticks,
++                service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++                    service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER
++            );
++            if (h.to_pending) {
++                causal_pending_virtual_dispatch_ticks_[h.core_id] = virtual_dispatch_ticks;
++            } else {
++                causal_running_virtual_dispatch_ticks_[h.core_id] = virtual_dispatch_ticks;
++            }
++        }
+         // Task-timing dispatch: earliest DATA_MAIN_BASE publication for a tagged
+         // task, folded as min. Untagged tasks pay only this cache-hot compare and
+         // never read the sys counter. Independent of chip swimlane level.
+@@ -461,9 +535,29 @@ private:
+         int32_t reg_task_id, int32_t reg_state, int32_t running_id, int32_t pending_id, bool pending_gated = false
+     );
+ 
++    CausalKernelMetadata read_causal_kernel_metadata(int32_t func_id);
++    void begin_causal_scheduler_service(int32_t thread_idx);
++    uint64_t advance_causal_scheduler_service(
++        int32_t thread_idx, uint64_t causal_floor_ticks, bool publish_horizon = true
++    );
++    uint64_t predict_causal_subtask_finish(
++        ChipTaskSlotState &slot_state, SubtaskSlot subslot, int32_t core_id, uint64_t virtual_dispatch_ticks
++    );
++    uint64_t record_causal_subtask_completion(
++        ChipTaskSlotState &slot_state, SubtaskSlot subslot, int32_t core_id, uint64_t dispatch_ticks,
++        uint64_t virtual_dispatch_ticks, CausalSchedulerClockMode &clock_mode
++    );
++    void record_causal_task_resolve(
++        int32_t thread_idx, ChipTaskSlotState &slot_state, CausalSchedulerClockMode clock_mode
++    );
++    static uint32_t record_causal_edge_resolve(
++        void *context, ChipTaskSlotState &slot_state, int32_t thread_idx
++    );
++
+     void complete_slot_task(
+         ChipTaskSlotState &slot_state, int32_t expected_reg_task_id, SubtaskSlot subslot, int32_t thread_idx,
+-        int32_t core_id, Handshake *hank, int32_t &completed_this_turn,
++        int32_t core_id, uint64_t causal_dispatch_ticks, uint64_t causal_virtual_dispatch_ticks, Handshake *hank,
++        int32_t &completed_this_turn,
+         ChipTaskSlotState *deferred_release_slot_states[], int32_t &deferred_release_count
+ #if SIMPLER_DFX
+         ,
+@@ -471,7 +565,7 @@ private:
+ #endif
+     );
+ 
+-    static void promote_pending_to_running(CoreExecState &core);
++    void promote_pending_to_running(CoreExecState &core);
+     static void clear_running_slot(CoreExecState &core);
+ 
+     void check_running_cores_for_completion(
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_dispatch.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_dispatch.cpp
+index bdc5e0ad3..0c1552b9c 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_dispatch.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/scheduler/scheduler_dispatch.cpp
+@@ -222,6 +222,13 @@ SchedulerContext::PublishHandle SchedulerContext::prepare_subtask_to_core(
+     }
+ #endif
+ 
++    const uint64_t causal_dispatch_ticks = get_sys_cnt_aicpu() - causal_origin_ticks_;
++    if (to_pending) {
++        causal_pending_dispatch_ticks_[core_id] = causal_dispatch_ticks;
++    } else {
++        causal_running_dispatch_ticks_[core_id] = causal_dispatch_ticks;
++    }
++
+     uint64_t *dispatch_timestamp_slot = nullptr;
+ #if SIMPLER_DFX
+     if (chip_swimlane_level_ >= ChipSwimlaneLevel::SCHEDULE_TIMING) {
+@@ -230,8 +237,20 @@ SchedulerContext::PublishHandle SchedulerContext::prepare_subtask_to_core(
+     }
+ #endif
+ 
++    const CausalKernelMetadata causal_metadata =
++        read_causal_kernel_metadata(slot_state.task->kernel_id[static_cast<int32_t>(subslot)]);
++    const bool causal_service_clock =
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_THREAD_SERVICE_FRONTIER ||
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_THREAD_CAUSAL_SERVICE_FRONTIER ||
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++        causal_metadata.clock_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION;
++    const uint32_t causal_ready_ticks = slot_state.task->causal_ready_ticks.load(std::memory_order_acquire);
++
+     return PublishHandle{
+-        core_exec_state.reg_addr, reg_task_id, core_offset, dispatch_timestamp_slot, slot_state.task_attrs.timing_slot()
++        core_exec_state.reg_addr, reg_task_id, core_offset, core_id, dispatch_timestamp_slot,
++        slot_state.task_attrs.timing_slot(), causal_ready_ticks, causal_service_clock, to_pending
+     };
+ }
+ 
+@@ -1039,6 +1058,7 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+ 
+         // Phase 1: Check running cores for completion
+         int32_t completed_this_turn = 0;
++        begin_causal_scheduler_service(thread_idx);
+ 
+         bool try_completed = tracker.has_any_running_cores();
+         if (try_completed) {
+@@ -1047,6 +1067,17 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+                 deferred_release_slot_states, deferred_release_count
+             );
+         }
++        if (try_completed && causal_scheduler_service_clock_enabled_.load(std::memory_order_acquire)) {
++            const auto service_mode = static_cast<CausalSchedulerClockMode>(
++                causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++            );
++            advance_causal_scheduler_service(
++                thread_idx, 0,
++                service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++                    service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER &&
++                    service_mode != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION
++            );
++        }
+         if (completed_this_turn > 0) {
+ #if SIMPLER_SCHED_PROFILING
+             sched_->tasks_completed.fetch_add(completed_this_turn, std::memory_order_relaxed);
+@@ -1107,6 +1138,8 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+                 ,
+                 thread_idx
+ #endif
++                ,
++                this, &SchedulerContext::record_causal_edge_resolve, thread_idx
+             );
+             if (poll_result.error_code != SIMPLER_ERROR_NONE) {
+                 int32_t expected = SIMPLER_ERROR_NONE;
+@@ -1301,6 +1334,7 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+ #if SIMPLER_DFX
+         uint64_t dispatch_t0 = (chip_swimlane_level_ >= ChipSwimlaneLevel::SCHED_PHASES) ? get_sys_cnt_aicpu() : 0;
+ #endif
++        begin_causal_scheduler_service(thread_idx);
+         dispatch_ready_tasks(thread_idx, tracker, pmu_active, made_progress, try_pushed);
+ #if SIMPLER_DFX
+         // Emit Dispatch IMMEDIATELY after dispatch_ready_tasks so its span
+@@ -1363,6 +1397,18 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+         }
+ #endif
+ 
++        if (try_pushed && causal_scheduler_service_clock_enabled_.load(std::memory_order_acquire)) {
++            const auto service_mode = static_cast<CausalSchedulerClockMode>(
++                causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++            );
++            advance_causal_scheduler_service(
++                thread_idx, 0,
++                service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++                    service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER &&
++                    service_mode != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION
++            );
++        }
++
+ #if SIMPLER_DFX
+         // Cycle-counter LAP for the iter tail. Dispatch's emit moved earlier
+         // (see Phase 4 above) so this branch only routes the time accumulator.
+@@ -1383,6 +1429,17 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+             last_progress_ts = get_sys_cnt_aicpu();
+             stall_warning_reported = false;
+         } else {
++            const int32_t causal_release_count = deferred_release_count;
++            const auto service_mode = static_cast<CausalSchedulerClockMode>(
++                causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++            );
++            const bool measure_causal_release =
++                causal_release_count > 0 &&
++                (service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++                 service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++                 service_mode == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++                 service_mode == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION);
++            if (measure_causal_release) begin_causal_scheduler_service(thread_idx);
+ #if SIMPLER_DFX
+             uint64_t rel_t0 = (chip_swimlane_level_ >= ChipSwimlaneLevel::SCHED_PHASES && deferred_release_count > 0) ?
+                                   get_sys_cnt_aicpu() :
+@@ -1398,6 +1455,14 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+                 sched_->on_task_release(*deferred_release_slot_states[--deferred_release_count]);
+ #endif
+             }
++            if (measure_causal_release) {
++                advance_causal_scheduler_service(
++                    thread_idx, causal_scheduler_virtual_frontier_ticks_[thread_idx],
++                    service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++                        service_mode != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER &&
++                        service_mode != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION
++                );
++            }
+ #if SIMPLER_DFX
+             // Release is a distinct operation from the poll scan — emit it with
+             // its own span (Perfetto nests it inside the surrounding poll/idle
+@@ -1492,6 +1557,21 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+     // last iteration made progress can leave entries un-released. Drop them
+     // here so every consumed producer slot completes its on_task_release
+     // regardless of which loop-exit path fired.
++    const bool measure_final_causal_release =
++        deferred_release_count > 0 &&
++        (static_cast<CausalSchedulerClockMode>(
++             causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++         ) == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_FRONTIER ||
++         static_cast<CausalSchedulerClockMode>(
++             causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++         ) == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER ||
++         static_cast<CausalSchedulerClockMode>(
++             causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++         ) == CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER ||
++         static_cast<CausalSchedulerClockMode>(
++             causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++         ) == CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION);
++    if (measure_final_causal_release) begin_causal_scheduler_service(thread_idx);
+     while (deferred_release_count > 0) {
+ #if SIMPLER_SCHED_PROFILING
+         (void)sched_->on_task_release(*deferred_release_slot_states[--deferred_release_count], thread_idx);
+@@ -1499,6 +1579,20 @@ int32_t SchedulerContext::resolve_and_dispatch(Runtime *runtime, int32_t thread_
+         sched_->on_task_release(*deferred_release_slot_states[--deferred_release_count]);
+ #endif
+     }
++    if (measure_final_causal_release) {
++        advance_causal_scheduler_service(
++            thread_idx, causal_scheduler_virtual_frontier_ticks_[thread_idx],
++            static_cast<CausalSchedulerClockMode>(
++                causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++            ) != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_SELECTIVE_FRONTIER &&
++                static_cast<CausalSchedulerClockMode>(
++                    causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++                ) != CausalSchedulerClockMode::PER_THREAD_VIRTUAL_RELEASE_WORK_FRONTIER &&
++                static_cast<CausalSchedulerClockMode>(
++                    causal_scheduler_service_clock_mode_.load(std::memory_order_acquire)
++                ) != CausalSchedulerClockMode::PER_EDGE_BOUNDARY_INSERTION
++        );
++    }
+ 
+ #if SIMPLER_DFX
+     // Final-drain: emit any pop_hit / pop_miss accrued since the last
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared/shared_memory.cpp b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared/shared_memory.cpp
+index 4d2045c7e..c767aa3d2 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared/shared_memory.cpp
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared/shared_memory.cpp
+@@ -170,6 +170,11 @@ void SharedMemoryHandle::init_header_per_ring(
+     header->sched_stall_orch_done.store(0, std::memory_order_relaxed);
+     header->sched_stall_task_id.store(TaskId::invalid(), std::memory_order_relaxed);
+     header->sched_stall_core.store(-1, std::memory_order_relaxed);
++    header->causal_timewarp_magic.store(0, std::memory_order_relaxed);
++    header->causal_horizon_ticks.store(0, std::memory_order_relaxed);
++    header->causal_modeled_subtasks.store(0, std::memory_order_relaxed);
++    header->causal_total_subtasks.store(0, std::memory_order_relaxed);
++    header->causal_dispatch_identity.store(0, std::memory_order_relaxed);
+ 
+     // No per-slot loop: prepare_task resets each slot when it allocates it, and
+     // the scheduler only scans submitted task_ids [last_task_alive,
+diff --git a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared_memory.h b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared_memory.h
+index 13acd95e1..b19b18114 100644
+--- a/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared_memory.h
++++ b/src/a2a3/runtime/tensormap_and_ringbuffer/runtime/shared_memory.h
+@@ -161,14 +161,35 @@ struct alignas(CHIP_ALIGN_SIZE) SharedMemoryHeader {
+     std::atomic<int32_t> sched_stall_orch_done;    // orchestrator_done flag at timeout (0/1)
+     std::atomic<TaskId> sched_stall_task_id;       // S1: stuck task_id (invalid() if N/A)
+     std::atomic<int32_t> sched_stall_core;         // S1: stuck core id (-1 if N/A)
++
++    // Causal timewarp summary for this run. These fields occupy padding that was
++    // already part of the published terminal tail, preserving the 896-byte wire
++    // ABI. A zero magic means no modeled replacement task was observed.
++    std::atomic<uint64_t> causal_timewarp_magic;
++    std::atomic<uint64_t> causal_horizon_ticks;
++    std::atomic<uint64_t> causal_modeled_subtasks;
++    std::atomic<uint64_t> causal_total_subtasks;
++    std::atomic<uint64_t> causal_dispatch_identity;
+ };
+ 
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_MAGIC = 0x5059544f43545731ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_INDEPENDENT_SCHEDULER_CLOCK_MAGIC = 0x5059544f43545732ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_SCHEDULER_SERVICE_CLOCK_MAGIC = 0x5059544f43545733ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_CAUSAL_SERVICE_CLOCK_MAGIC = 0x5059544f43545734ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_CLOCK_MAGIC = 0x5059544f43545735ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_SELECTIVE_CLOCK_MAGIC = 0x5059544f43545736ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC = 0x5059544f43545737ULL;
++inline constexpr uint64_t CAUSAL_TIMEWARP_RESULT_EDGE_BOUNDARY_INSERTION_MAGIC = 0x5059544f43545738ULL;
++
+ static_assert(sizeof(SharedMemoryHeader) == 896, "SharedMemoryHeader layout drift");
+ static_assert(offsetof(SharedMemoryHeader, total_size) == 776, "SharedMemoryHeader total_size layout drift");
+ static_assert(offsetof(SharedMemoryHeader, orch_error_code) == 784, "SharedMemoryHeader orch_error_code layout drift");
+ static_assert(
+     offsetof(SharedMemoryHeader, sched_stall_task_id) == 832, "SharedMemoryHeader sched_stall_task_id layout drift"
+ );
++static_assert(offsetof(SharedMemoryHeader, causal_timewarp_magic) == 848);
++static_assert(offsetof(SharedMemoryHeader, causal_total_subtasks) == 872);
++static_assert(offsetof(SharedMemoryHeader, causal_dispatch_identity) == 880);
+ // A scheduler thread publishes this field and host reads it, so its atomicity has to
+ // hold across two separate compilations. std::atomic guarantees lock-free only for its
+ // integral specializations; TaskId is a class type, and a lock-based fallback keeps
+diff --git a/src/common/platform/include/aicpu/device_run_result_aicpu.h b/src/common/platform/include/aicpu/device_run_result_aicpu.h
+index e3fe63fa0..0d598a1ef 100644
+--- a/src/common/platform/include/aicpu/device_run_result_aicpu.h
++++ b/src/common/platform/include/aicpu/device_run_result_aicpu.h
+@@ -49,9 +49,9 @@
+  * Publish this run's terminal record into the region at `region_base` under
+  * `run_epoch`.
+  *
+- * `payload` is optional diagnostic detail for a failure; success publishes none.
+- * Returns whether the record was published, so a caller can log a refusal
+- * rather than leave the host to infer one from an undecided read.
++ * `payload` is optional run-owned detail. Returns whether the record was
++ * published, so a caller can log a refusal rather than leave the host to infer
++ * one from an undecided read.
+  */
+ inline bool aicpu_publish_run_terminal(
+     uint64_t region_base, uint64_t run_epoch, DeviceRunVerdict verdict, int32_t completion_code,
+@@ -62,7 +62,7 @@ inline bool aicpu_publish_run_terminal(
+     if (payload == nullptr) payload_bytes = 0;
+ 
+     if (verdict == DeviceRunVerdict::Ok) {
+-        if (completion_code != 0 || code_source != DeviceRunCodeSource::None || payload_bytes != 0) return false;
++        if (completion_code != 0 || code_source != DeviceRunCodeSource::None) return false;
+     } else if (verdict == DeviceRunVerdict::Error) {
+         if (completion_code == 0 || !device_run_code_source_is_failure(code_source)) return false;
+     } else {
+@@ -109,7 +109,7 @@ public:
+     void take(RunTerminalSelection selection, const void *payload, size_t payload_bytes) {
+         selection_ = selection;
+         payload_bytes_ = 0;
+-        if (selection.verdict != DeviceRunVerdict::Error || payload == nullptr) return;
++        if (selection.verdict == DeviceRunVerdict::None || payload == nullptr) return;
+         if (payload_bytes == 0 || payload_bytes > DEVICE_RUN_RESULT_PAYLOAD_BYTES) return;
+         std::memcpy(payload_, payload, payload_bytes);
+         payload_bytes_ = static_cast<uint32_t>(payload_bytes);
+diff --git a/src/common/platform/include/common/device_run_result.h b/src/common/platform/include/common/device_run_result.h
+index 0c7005327..4581661d1 100644
+--- a/src/common/platform/include/common/device_run_result.h
++++ b/src/common/platform/include/common/device_run_result.h
+@@ -182,8 +182,8 @@ inline DeviceRunTerminal device_run_result_terminal(const DeviceRunResultRegion
+     const auto verdict = static_cast<DeviceRunVerdict>(region.verdict);
+     if (verdict == DeviceRunVerdict::Ok) {
+         if (region.completion_code != 0 || region.code_source != static_cast<uint32_t>(DeviceRunCodeSource::None) ||
+-            region.payload_bytes != 0) {
+-            out.reason = "success record carries a failure code, source or payload";
++            region.payload_bytes > DEVICE_RUN_RESULT_PAYLOAD_BYTES) {
++            out.reason = "success record carries a failure code, source or oversized payload";
+             return out;
+         }
+         out.state = DeviceRunTerminalState::Succeeded;
+diff --git a/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_task_state.cpp b/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_task_state.cpp
+index 25048df05..307ecf818 100644
+--- a/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_task_state.cpp
++++ b/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_task_state.cpp
+@@ -33,6 +33,16 @@
+ 
+ class TaskStateTest : public ::testing::Test {
+ protected:
++    struct EdgeResolveSequence {
++        uint32_t values[2];
++        int index;
++    };
++
++    static uint32_t next_edge_resolve(void *context, ChipTaskSlotState &, int32_t) {
++        auto *sequence = static_cast<EdgeResolveSequence *>(context);
++        return sequence->values[sequence->index++];
++    }
++
+     SchedulerState sched;
+     SharedMemoryHandle *sm_handle = nullptr;
+     DeviceArena sm_arena;
+@@ -162,6 +172,69 @@ TEST_F(TaskStateTest, ConcurrentFaninExactlyOneReady) {
+     }
+ }
+ 
++TEST_F(TaskStateTest, CausalResolvePropagationUsesPerConsumerFanInMaximum) {
++    alignas(64) ChipTaskSlotState producer_a;
++    alignas(64) ChipTaskSlotState producer_b;
++    alignas(64) ChipTaskSlotState consumer;
++    alignas(64) ChipTaskSlotState sibling;
++    init_slot(producer_a, CHIP_TASK_PENDING, 0, 2);
++    init_slot(producer_b, CHIP_TASK_PENDING, 0, 1);
++    init_slot(consumer, CHIP_TASK_PENDING, 2, 0);
++    init_slot(sibling, CHIP_TASK_PENDING, 1, 0);
++
++    TaskDescriptor producer_a_task{};
++    TaskDescriptor producer_b_task{};
++    TaskDescriptor consumer_task{};
++    TaskDescriptor sibling_task{};
++    producer_a.task = &producer_a_task;
++    producer_b.task = &producer_b_task;
++    consumer.task = &consumer_task;
++    sibling.task = &sibling_task;
++
++    DepListEntry a_to_sibling{&sibling, nullptr};
++    DepListEntry a_to_consumer{&consumer, &a_to_sibling};
++    DepListEntry b_to_consumer{&consumer, nullptr};
++    producer_a.fanout_head = &a_to_consumer;
++    producer_b.fanout_head = &b_to_consumer;
++
++    sched.propagate_causal_finish(producer_a, 120);
++    EXPECT_EQ(consumer_task.causal_ready_ticks.load(std::memory_order_acquire), 120u);
++    EXPECT_EQ(sibling_task.causal_ready_ticks.load(std::memory_order_acquire), 120u);
++
++    sched.propagate_causal_finish(producer_b, 350);
++    sched.propagate_causal_finish(producer_a, 200);
++    EXPECT_EQ(consumer_task.causal_ready_ticks.load(std::memory_order_acquire), 350u);
++    EXPECT_EQ(sibling_task.causal_ready_ticks.load(std::memory_order_acquire), 200u);
++}
++
++TEST_F(TaskStateTest, CausalEdgeResolveRunsBeforeEachConsumerReadinessPublication) {
++    alignas(64) ChipTaskSlotState producer;
++    alignas(64) ChipTaskSlotState consumer_a;
++    alignas(64) ChipTaskSlotState consumer_b;
++    init_slot(producer, CHIP_TASK_PENDING, 0, 2);
++    init_slot(consumer_a, CHIP_TASK_PENDING, 1, 0);
++    init_slot(consumer_b, CHIP_TASK_PENDING, 1, 0);
++
++    TaskDescriptor producer_task{};
++    TaskDescriptor consumer_a_task{};
++    TaskDescriptor consumer_b_task{};
++    producer.task = &producer_task;
++    consumer_a.task = &consumer_a_task;
++    consumer_b.task = &consumer_b_task;
++
++    DepListEntry to_b{&consumer_b, nullptr};
++    DepListEntry to_a{&consumer_a, &to_b};
++    producer.fanout_head = &to_a;
++    EdgeResolveSequence sequence{{140, 360}, 0};
++
++    EXPECT_EQ(sched.on_task_complete(producer, &sequence, &next_edge_resolve, 0), 2u);
++    EXPECT_EQ(sequence.index, 2);
++    EXPECT_EQ(consumer_a_task.causal_ready_ticks.load(std::memory_order_acquire), 140u);
++    EXPECT_EQ(consumer_b_task.causal_ready_ticks.load(std::memory_order_acquire), 360u);
++    EXPECT_EQ(consumer_a.fanin_refcount.load(std::memory_order_acquire), 1);
++    EXPECT_EQ(consumer_b.fanin_refcount.load(std::memory_order_acquire), 1);
++}
++
+ // =============================================================================
+ // Concurrent subtask completion: exactly one thread sees done (via src API)
+ // =============================================================================
+diff --git a/tests/ut/cpp/common/platform/test_run_terminal_record.cpp b/tests/ut/cpp/common/platform/test_run_terminal_record.cpp
+index 0ab687174..54473d340 100644
+--- a/tests/ut/cpp/common/platform/test_run_terminal_record.cpp
++++ b/tests/ut/cpp/common/platform/test_run_terminal_record.cpp
+@@ -67,7 +67,7 @@ TEST(DeviceRunResultTerminal, AnUnpublishedRegionIsUndecidedNotSuccess) {
+     EXPECT_EQ(terminal.state, DeviceRunTerminalState::Undecided);
+ }
+ 
+-TEST(DeviceRunResultTerminal, SuccessCarriesNoCodeSourceOrPayload) {
++TEST(DeviceRunResultTerminal, SuccessCarriesNoFailureCodeOrSource) {
+     DeviceRunResultRegion region{};
+     ASSERT_TRUE(aicpu_publish_run_terminal(
+         region_base(region), kEpoch, DeviceRunVerdict::Ok, 0, DeviceRunCodeSource::None, nullptr, 0
+@@ -78,7 +78,7 @@ TEST(DeviceRunResultTerminal, SuccessCarriesNoCodeSourceOrPayload) {
+     EXPECT_EQ(terminal.code, 0);
+     EXPECT_EQ(terminal.source, DeviceRunCodeSource::None);
+     EXPECT_EQ(terminal.reason, nullptr);
+-    // A success is still "no diagnostic payload" to the payload accessor.
++    // No payload was offered for this success.
+     EXPECT_FALSE(device_run_result_published(region, kEpoch));
+ }
+ 
+@@ -220,14 +220,16 @@ TEST(RunTerminalPublisherTest, PublishingClearsTheSnapshotSoItCannotBeReused) {
+     EXPECT_EQ(device_run_result_terminal(second, kEpoch + 1).state, DeviceRunTerminalState::Undecided);
+ }
+ 
+-TEST(RunTerminalPublisherTest, ASuccessSnapshotDropsAnyOfferedPayload) {
++TEST(RunTerminalPublisherTest, ASuccessSnapshotPreservesOfferedPayload) {
+     RunTerminalPublisher publisher;
+     const uint8_t scene[] = {7, 7, 7};
+     publisher.take({DeviceRunVerdict::Ok, 0, DeviceRunCodeSource::None}, scene, sizeof(scene));
+ 
+     DeviceRunResultRegion region{};
+     ASSERT_TRUE(publisher.publish(region_base(region), kEpoch));
+-    EXPECT_EQ(region.payload_bytes, 0u);
++    EXPECT_EQ(region.payload_bytes, sizeof(scene));
++    EXPECT_TRUE(device_run_result_published(region, kEpoch));
++    EXPECT_EQ(std::memcmp(region.payload, scene, sizeof(scene)), 0);
+     EXPECT_EQ(device_run_result_terminal(region, kEpoch).state, DeviceRunTerminalState::Succeeded);
+ }
+ 
+diff --git a/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_causal_virtual_release_order.cpp b/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_causal_virtual_release_order.cpp
+new file mode 100644
+index 000000000..80acfbfe3
+--- /dev/null
++++ b/tests/ut/cpp/a2a3/runtime/tensormap_and_ringbuffer/test_causal_virtual_release_order.cpp
+@@ -0,0 +1,71 @@
++/*
++ * Copyright (c) PyPTO Contributors.
++ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
++ * CANN Open Software License Agreement Version 2.0 (the "License").
++ * Please refer to the License for details. You may not use this file except in compliance with the License.
++ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
++ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
++ * See LICENSE in the root of the software repository for the full text of the License.
++ * -----------------------------------------------------------------------------------------------------------
++ */
++
++#include <gtest/gtest.h>
++
++#include <algorithm>
++#include <cstdint>
++#include <utility>
++#include <vector>
++
++#include "scheduler/scheduler_context.h"
++
++class SchedulerContextTestPeer {
++public:
++    static std::vector<int32_t> virtual_release_order(
++        const std::vector<std::pair<uint64_t, int32_t>> &events
++    ) {
++        std::vector<SchedulerContext::CausalVirtualReleaseOrderKey> keys;
++        for (const auto &[finish, bit_pos] : events) keys.push_back({bit_pos, finish});
++        std::sort(keys.begin(), keys.end(), SchedulerContext::causal_virtual_release_precedes);
++        std::vector<int32_t> result;
++        for (const auto &key : keys) result.push_back(key.bit_pos);
++        return result;
++    }
++
++    static bool virtual_release_blocks(bool gated, bool matched, bool running_done, bool pending_done) {
++        return SchedulerContext::causal_virtual_release_blocks(gated, matched, running_done, pending_done);
++    }
++};
++
++TEST(CausalVirtualReleaseOrder, EdgeBoundaryResultMagicIsVersionIsolated) {
++    EXPECT_EQ(CAUSAL_TIMEWARP_RESULT_EDGE_BOUNDARY_INSERTION_MAGIC, 0x5059544f43545738ULL);
++    EXPECT_NE(
++        CAUSAL_TIMEWARP_RESULT_EDGE_BOUNDARY_INSERTION_MAGIC,
++        CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_WORK_CLOCK_MAGIC
++    );
++    EXPECT_NE(
++        CAUSAL_TIMEWARP_RESULT_EDGE_BOUNDARY_INSERTION_MAGIC,
++        CAUSAL_TIMEWARP_RESULT_VIRTUAL_RELEASE_CLOCK_MAGIC
++    );
++}
++
++TEST(CausalVirtualReleaseOrder, ModeledFinishOverridesPhysicalObservationOrder) {
++    EXPECT_EQ(
++        SchedulerContextTestPeer::virtual_release_order({{900, 0}, {100, 1}, {500, 2}}),
++        (std::vector<int32_t>{1, 2, 0})
++    );
++}
++
++TEST(CausalVirtualReleaseOrder, EqualFinishUsesStableCoreOrder) {
++    EXPECT_EQ(
++        SchedulerContextTestPeer::virtual_release_order({{100, 9}, {100, 3}, {100, 6}}),
++        (std::vector<int32_t>{3, 6, 9})
++    );
++}
++
++TEST(CausalVirtualReleaseOrder, AnUnreleasedEarliestEventBlocksTheRetirementPrefix) {
++    EXPECT_TRUE(SchedulerContextTestPeer::virtual_release_blocks(true, false, false, false));
++    EXPECT_TRUE(SchedulerContextTestPeer::virtual_release_blocks(false, false, false, false));
++    EXPECT_TRUE(SchedulerContextTestPeer::virtual_release_blocks(false, true, false, false));
++    EXPECT_FALSE(SchedulerContextTestPeer::virtual_release_blocks(false, true, true, false));
++    EXPECT_FALSE(SchedulerContextTestPeer::virtual_release_blocks(false, true, false, true));
++}
