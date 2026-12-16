@@ -52,6 +52,7 @@
 - 设计整体模块和数据流时，先读 `architecture/overview.md`。
 - 确定接口和客户端可见行为时，读 `architecture/api.md` 和 `architecture/request-lifecycle.md`。
 - 设计 generation loop 时，按 `architecture/llm-engine.md`、`architecture/scheduler.md`、`architecture/model-runner.md`、`architecture/sampler.md` 阅读。
+- 设计或诊断约束输出（tool calling、`response_format`、严格 schema）时，读 `architecture/constrained-output.md`。
 - 遇到显存容量、KV cache 或前缀复用问题时，读 `memory/` 下的相关文档。
 - 遇到多副本、张量切分、专家通信或上下文切分时，读 `parallelism/` 下的相关文档。
 - 设计吞吐和延迟特性时，读 `serving/` 下的相关文档，并回到请求生命周期检查状态和资源影响。
