@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "receipt_id": "a3-686-qwen38-27b-a2a3-tp2-level2-hotswap-20261217",
+  "maturity": "device-verified",
+  "verified_at": "2026-12-17T16:54:00+08:00",
+  "hardware": {
+    "host": "liteserver-hps-148e-00001",
+    "chip": "Ascend 910B/A3",
+    "device_count": 2,
+    "topology": "TP2",
+    "physical_devices": "1,2"
+  },
+  "software": {
+    "cann_version": "9.0.0",
+    "ptoas_version": "0.80",
+    "pypto_revision": "4cfbeb15 (plus local DistributedWorker dynamic registration patch)",
+    "simpler_revision": "459ce7c2f",
+    "engine": "pypto-serving-qwen3.8-27B"
+  },
+  "model": {
+    "name": "Qwen3.8-27B",
+    "branch": "a2a3",
+    "commit": "a5264e4 (plus feat/a2a3-level2-hotswap)"
+  },
+  "verification": {
+    "witness_verified": true,
+    "accuracy_exact_match": true,
+    "zero_kv_leak": true,
+    "hbm_delta_bytes": {
+      "rank_0": 0,
+      "rank_1": 0
+    },
+    "level1_witness_calls_delta": 36,
+    "level2_zero_old_digest": "1ae6765932c7d0df674e34df2fac99225baa38397d8f91d74a971135418fad29",
+    "level2_zero_new_digest": "206d4f33c5146fb27a5b6590a69102f77fa0197b8b70640b5aec59a57fee7c53",
+    "level2_draft_old_digest": "8e6572470b389393b57bf18e584ad47db2da2d6a32ba6475ec297b356487c62d",
+    "level2_draft_new_digest": "aadb13a2ece5efe5ea13f859c46496e26a334866221b997548cf0c27f811c34e"
+  },
+  "metrics": {
+    "cold_jit_restart_boot_s": 461.561,
+    "cold_jit_restart_cycle_s": 463.785,
+    "warm_jit_restart_boot_s": 115.074,
+    "warm_jit_restart_cycle_s": 117.283,
+    "hotswap_session_boot_s": 100.965,
+    "baseline_hbm_committed_per_rank_bytes": 32535501900,
+    "baseline_mean_tpot_ms": 14.343,
+    "level1_decode_dispatch_reload_ms": 4.564,
+    "level1_eval_cycle_s": 1.542,
+    "level2_zero_compile_s": 0.596,
+    "level2_zero_register_s": 1.7489,
+    "level2_zero_edit_to_verified_s": 3.879,
+    "level2_draft_compile_s": 45.819,
+    "level2_draft_register_s": 33.0603,
+    "level2_draft_edit_to_verified_s": 80.585,
+    "level2_draft_mean_tpot_ms": 14.528
+  }
+}

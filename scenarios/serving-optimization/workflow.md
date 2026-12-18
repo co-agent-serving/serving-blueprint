@@ -21,7 +21,7 @@
 
 ## Serving 与 Kernel 交接
 
-Serving trace 和设备证据都指向算子时，进入 [PyPTO Kernel 优化技能](../../skills/opt-pypto-kernel/SKILL.md)。局部 kernel 收益必须回到完整 serving 请求合同测量。
+Serving trace 和设备证据都指向算子时，进入 [PyPTO Kernel 优化技能](../../skills/opt-pypto-kernel/SKILL.md)。需要跳过权重重载开展多轮控制逻辑或单算子迭代时，参考 [状态常驻热重载与分层验证](../../skills/opt-pypto-serving/state-resident-hotswap/SKILL.md)。局部 kernel 收益必须回到完整 serving 请求合同测量。
 
 ## 性能测评
 
@@ -29,4 +29,4 @@ Serving trace 和设备证据都指向算子时，进入 [PyPTO Kernel 优化技
 
 ## 证据
 
-每次尝试记录 Blueprint commit、Task input hash、源码和 runtime 身份、假设、profile 窗口、代码修改、正确性、性能、资源和决定。证据不足时使用 `inconclusive` 或 `unfinished`。
+每次尝试记录 Blueprint commit、Task input hash、源码和 runtime 身份、假设、profile 窗口、代码修改、正确性、性能、资源和决定。证据不足时使用 `inconclusive` 或 `unfinished`。已有真实芯片级 `device-verified` 凭据示例见 [Qwen3.8-27B TP2 热重载记录](../../feedback/qwen38-27b-a2a3-tp2-hotswap-attempt.md)（可通过 `scripts/evidence.py:validate_device_receipt` 校验）。
