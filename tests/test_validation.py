@@ -14,10 +14,15 @@ from validation.serving.cli_checks import (
     add_deployment_flags,
     add_parallel_flags,
     check_feature_declarations,
+    check_manifest,
 )
-from validation.serving.common import feature_set
+from validation.serving.common import feature_set, required_serving_probes
 from validation.serving.http_checks import HttpResponse, check_chat
-from validation.serving.metrics_checks import check_metric_deltas
+from validation.serving.metrics_checks import (
+    check_json_metric_deltas,
+    check_json_metric_paths,
+    check_metric_deltas,
+)
 from validation.serving.profile_checks import check_features
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +32,32 @@ IDENTITY = {"spec_sha256": SPEC_HASH, "package_sha256": PACKAGE_HASH}
 
 
 class ValidationTests(unittest.TestCase):
+    def test_qwen_chat_contracts_are_declared(self):
+        contract = load_spec(ROOT / "validation/serving/contract.yaml")
+        self.assertEqual(
+            contract["features"]["chat-output-budget"]["behavior_cases"],
+            ["chat_output_budget_context"],
+        )
+        self.assertEqual(
+            contract["features"]["api-compatibility"]["behavior_cases"],
+            [
+                "reasoning_effort_none",
+                "reasoning_effort_explicit_enable",
+                "reasoning_effort_high_alias",
+                "orphan_tool_history",
+            ],
+        )
+        for scenario in ("model-generation", "model-adaption", "serving-optimization"):
+            with self.subTest(scenario=scenario):
+                spec = load_spec(ROOT / "scenarios" / scenario / "input_spec.yaml")
+                self.assertIn("chat-output-budget", spec["features"]["required"])
+
+    def test_chat_budget_documents_legacy_field_precedence(self):
+        api = (ROOT / "domains/serving-system-design/architecture/api.md").read_text()
+        case = (ROOT / "experiments/serving/chat-output-budget-and-context.md").read_text()
+        self.assertIn("优先使用 `max_completion_tokens`，忽略 legacy `max_tokens`", api)
+        self.assertIn("优先前者而不是返回互斥字段错误", case)
+
     def test_model_adaption_spec_integrates_with_serving_cli_checks(self):
         spec = load_spec(ROOT / "scenarios/model-adaption/input_spec.yaml")
         contract = load_spec(ROOT / "validation/serving/contract.yaml")
@@ -68,6 +99,58 @@ class ValidationTests(unittest.TestCase):
         checks = check_metric_deltas("unrelated 1\n", "unrelated 2\n", contract)
         self.assertEqual(checks["status"], "failed")
 
+    def test_json_metrics_require_declared_paths_and_check_counter_deltas(self):
+        manifest = {
+            "schema": 1,
+            "service": {
+                "command": ["./run.sh"],
+                "metrics_format": "json",
+                "metrics_paths": {
+                    "prompt_tokens": "counters.prompt",
+                    "generation_tokens": "counters.output",
+                    "ttft": "timing.ttft",
+                    "tpot": "timing.tpot",
+                },
+                "metrics_types": {
+                    "prompt_tokens": "counter",
+                    "generation_tokens": "counter",
+                    "ttft": "gauge",
+                    "tpot": "gauge",
+                },
+            },
+        }
+        self.assertEqual(check_manifest(manifest, ROOT)[0]["status"], "passed")
+        paths = manifest["service"]["metrics_paths"]
+        before = json.dumps({"counters": {"prompt": 1, "output": 2},
+                             "timing": {"ttft": 3.0, "tpot": 4.0}})
+        after = json.dumps({"counters": {"prompt": 3, "output": 5},
+                            "timing": {"ttft": 3.5, "tpot": 4.5}})
+        self.assertEqual(check_json_metric_paths(after, paths)["status"], "passed")
+        self.assertEqual(check_json_metric_deltas(before, after, paths)["status"], "passed")
+        invalid_tpot = json.dumps({"counters": {"prompt": 3, "output": 3},
+                                   "timing": {"ttft": 3.5, "tpot": "invalid"}})
+        self.assertEqual(check_json_metric_deltas(before, invalid_tpot, paths)["status"], "failed")
+        null_timing = json.dumps({"counters": {"prompt": 1, "output": 1},
+                                  "timing": {"ttft": None, "tpot": None}})
+        self.assertEqual(check_json_metric_deltas(
+            json.dumps({"counters": {"prompt": 0, "output": 0},
+                        "timing": {"ttft": None, "tpot": None}}),
+            null_timing, paths)["status"], "failed")
+        invalid = {"schema": 1, "service": {"command": ["./run.sh"], "metrics_format": "json"}}
+        self.assertEqual(check_manifest(invalid, ROOT)[0]["status"], "failed")
+        missing_types = {"schema": 1, "service": {
+            "command": ["./run.sh"], "metrics_format": "json",
+            "metrics_paths": paths,
+        }}
+        self.assertEqual(check_manifest(missing_types, ROOT)[0]["status"], "failed")
+
+    def test_delivery_probe_selection_matches_json_metrics_reports(self):
+        required = {"http", "sse", "ttft-tpot-observability"}
+        probes = required_serving_probes(required, "json")
+        self.assertIn("metrics.json.fields", probes)
+        self.assertIn("metrics.json.deltas", probes)
+        self.assertNotIn("metrics.families", probes)
+
     def test_trace_event_alone_is_not_feature_evidence(self):
         contract = load_spec(ROOT / "validation/serving/contract.yaml")
         features = {"chunked-prefill", "paged-attention"}
@@ -92,6 +175,46 @@ class ValidationTests(unittest.TestCase):
             trace.write_text("{}")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 check_behavior(features, report, IDENTITY, root / "package")
+
+    def test_behavior_evidence_checks_feature_cases_when_declared(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "tool-calling.json"
+            artifact.write_text("{}")
+            report = root / "behavior.json"
+            report.write_text(json.dumps({"identity": IDENTITY, "features": {
+                "tool-calling": {
+                    "status": "passed", "case_id": "roundtrip",
+                    "cases": {"non_stream_tool_call": "passed"},
+                    "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}],
+                },
+            }}))
+            contract = {"features": {"tool-calling": {
+                "behavior_cases": ["non_stream_tool_call", "stream_tool_call"],
+            }}}
+            checks = check_behavior({"tool-calling"}, report, IDENTITY, root / "package", contract)
+            self.assertEqual(checks[0]["status"], "inconclusive")
+            self.assertEqual(checks[0]["observed"]["missing_cases"], ["stream_tool_call"])
+
+    def test_inconclusive_behavior_case_downgrades_feature_status(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "tool-calling.json"
+            artifact.write_text("{}")
+            report = root / "behavior.json"
+            report.write_text(json.dumps({"identity": IDENTITY, "features": {
+                "tool-calling": {
+                    "status": "passed", "case_id": "roundtrip",
+                    "cases": {"non_stream_tool_call": "inconclusive"},
+                    "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}],
+                },
+            }}))
+            contract = {"features": {"tool-calling": {
+                "behavior_cases": ["non_stream_tool_call"],
+            }}}
+            checks = check_behavior({"tool-calling"}, report, IDENTITY, root / "package", contract)
+            self.assertEqual(checks[0]["status"], "inconclusive")
+            self.assertEqual(checks[0]["observed"]["inconclusive_cases"], ["non_stream_tool_call"])
 
     def test_benchmark_validates_matrix_and_latency_ranges(self):
         spec = load_spec(ROOT / "scenarios/serving-optimization/input_spec.yaml")
