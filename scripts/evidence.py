@@ -90,3 +90,74 @@ def verified_artifacts(artifacts, evidence_file, *, outside=None):
             raise ValueError(f"Artifact digest mismatch: {path}")
         paths.append(path)
     return paths
+
+
+DEVICE_RECEIPT_SCHEMA = 1
+DEVICE_MATURITY_LEVELS = ("hypothesis", "source-reviewed", "device-verified", "independently-reproduced")
+
+
+def validate_device_receipt(receipt, *, evidence_file=None, require_witness=True):
+    """Validate a hardware-scoped ``device-verified`` optimization receipt.
+
+    Keeps all existing ``evidence.py`` functions unchanged while enabling
+    structured, machine-checkable receipts linking Blueprint attempts to real
+    chip runs, CANN/PyPTO revisions, witness checks, and raw JSON artifacts.
+    """
+    if not isinstance(receipt, dict):
+        raise ValueError("receipt must be a JSON object")
+    if receipt.get("schema") is not True and receipt.get("schema") != DEVICE_RECEIPT_SCHEMA:
+        if type(receipt.get("schema")) is not int or receipt.get("schema") != DEVICE_RECEIPT_SCHEMA:
+            raise ValueError(f"receipt.schema must be {DEVICE_RECEIPT_SCHEMA}")
+    if receipt.get("maturity") != "device-verified":
+        raise ValueError(f"receipt.maturity must be 'device-verified', got {receipt.get('maturity')!r}")
+
+    nonempty(receipt.get("receipt_id"), "receipt_id")
+    nonempty(receipt.get("verified_at"), "verified_at")
+
+    hw = receipt.get("hardware")
+    if not isinstance(hw, dict):
+        raise ValueError("receipt.hardware must be a mapping")
+    nonempty(hw.get("chip"), "hardware.chip")
+    integer(hw.get("device_count"), "hardware.device_count", minimum=1)
+    nonempty(hw.get("topology"), "hardware.topology")
+
+    sw = receipt.get("software")
+    if not isinstance(sw, dict):
+        raise ValueError("receipt.software must be a mapping")
+    nonempty(sw.get("cann_version"), "software.cann_version")
+    nonempty(sw.get("pypto_revision"), "software.pypto_revision")
+
+    model = receipt.get("model")
+    if not isinstance(model, dict):
+        raise ValueError("receipt.model must be a mapping")
+    nonempty(model.get("name"), "model.name")
+    nonempty(model.get("branch"), "model.branch")
+
+    verif = receipt.get("verification")
+    if not isinstance(verif, dict):
+        raise ValueError("receipt.verification must be a mapping")
+    if verif.get("accuracy_exact_match") is not True:
+        raise ValueError("device-verified receipt requires verification.accuracy_exact_match == True")
+    if require_witness and verif.get("witness_verified") is not True:
+        raise ValueError("device-verified receipt requires verification.witness_verified == True")
+
+    metrics = receipt.get("metrics")
+    if not isinstance(metrics, dict) or not metrics:
+        raise ValueError("receipt.metrics must be a non-empty mapping")
+
+    spec_hash = receipt.get("spec_sha256")
+    if spec_hash is not None and not re.fullmatch("[0-9a-f]{64}", str(spec_hash)):
+        raise ValueError("receipt.spec_sha256 must be a 64-char hex SHA-256")
+
+    artifacts = receipt.get("artifacts")
+    if artifacts is not None:
+        if evidence_file is not None:
+            verified_artifacts(artifacts, Path(evidence_file))
+        else:
+            if not isinstance(artifacts, list) or not artifacts:
+                raise ValueError("receipt.artifacts must be a non-empty list when provided")
+            for art in artifacts:
+                nonempty(art.get("path"), "artifact.path")
+                if not re.fullmatch("[0-9a-f]{64}", str(art.get("sha256", ""))):
+                    raise ValueError("artifact.sha256 must be a 64-char hex SHA-256")
+    return receipt

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "receipt_id": "a3-686-qwen3-14b-resident-hotswap-20261217",
+  "maturity": "device-verified",
+  "verified_at": "2026-12-17T09:00:00+08:00",
+  "hardware": {
+    "host": "liteserver-hps-148e-00001",
+    "chip": "Ascend 910B/A3",
+    "device_count": 1,
+    "topology": "TP1",
+    "devices": "0,8"
+  },
+  "software": {
+    "cann_version": "9.0.0",
+    "pypto_revision": "5373d88",
+    "engine": "pypto-serving"
+  },
+  "model": {
+    "name": "Qwen3-14B",
+    "branch": "main",
+    "commit": "5373d88"
+  },
+  "verification": {
+    "witness_verified": true,
+    "accuracy_exact_match": true,
+    "zero_kv_leak": true,
+    "hbm_delta_bytes": 0,
+    "notes": "45/45 lookahead witness hits in Exp B2; 6/6 PYPTO_CACHE=1 disk entries hit with fixed cwd in Exp A-cal"
+  },
+  "metrics": {
+    "cold_jit_restart_boot_s": 133.349,
+    "cold_jit_restart_cycle_s": 134.806,
+    "true_warm_jit_restart_boot_s": 101.278,
+    "true_warm_jit_restart_cycle_s": 102.708,
+    "level1_worker_hotswap_ms": 15.73,
+    "level1_worker_eval_cycle_s": 1.421,
+    "cycle_speedup_vs_true_warm_jit": 72.3
+  }
+}
