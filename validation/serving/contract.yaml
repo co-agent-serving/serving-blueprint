@@ -87,12 +87,11 @@ features:
   chat-output-budget:
     behavior_cases:
       - chat_output_budget_context
-  api-compatibility:
+  protocol-compatibility:
     behavior_cases:
-      - reasoning_effort_none
-      - reasoning_effort_explicit_enable
-      - reasoning_effort_high_alias
-      - orphan_tool_history
+      - unknown_extension_fields
+      - unsupported_field_values
+      - legacy_budget_precedence
   prefix-cache-metrics:
     behavior_cases:
       - cold_prefix

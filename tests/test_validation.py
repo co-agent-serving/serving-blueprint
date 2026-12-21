@@ -39,14 +39,15 @@ class ValidationTests(unittest.TestCase):
             ["chat_output_budget_context"],
         )
         self.assertEqual(
-            contract["features"]["api-compatibility"]["behavior_cases"],
+            contract["features"]["protocol-compatibility"]["behavior_cases"],
             [
-                "reasoning_effort_none",
-                "reasoning_effort_explicit_enable",
-                "reasoning_effort_high_alias",
-                "orphan_tool_history",
+                "unknown_extension_fields",
+                "unsupported_field_values",
+                "legacy_budget_precedence",
             ],
         )
+        qwen_case = (ROOT / "experiments/serving/qwen38-api-compatibility.md").read_text()
+        self.assertIn("co-agent-serving/Qwen3.8-27B", qwen_case)
         for scenario in ("model-generation", "model-adaption", "serving-optimization"):
             with self.subTest(scenario=scenario):
                 spec = load_spec(ROOT / "scenarios" / scenario / "input_spec.yaml")
@@ -55,8 +56,31 @@ class ValidationTests(unittest.TestCase):
     def test_chat_budget_documents_legacy_field_precedence(self):
         api = (ROOT / "domains/serving-system-design/architecture/api.md").read_text()
         case = (ROOT / "experiments/serving/chat-output-budget-and-context.md").read_text()
-        self.assertIn("优先使用 `max_completion_tokens`，忽略 legacy `max_tokens`", api)
-        self.assertIn("优先前者而不是返回互斥字段错误", case)
+        self.assertIn("max_completion_tokens", api)
+        self.assertIn("max_tokens", api)
+        self.assertIn("优先级或拒绝策略", api)
+        self.assertIn("co-agent-serving/Qwen3.8-27B", case)
+
+    def test_behavior_evidence_rejects_non_mapping_cases_and_reports_invalid_status(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "case.json"
+            artifact.write_text("{}")
+            contract = {"features": {"feature": {"behavior_cases": []}}}
+            report = root / "behavior.json"
+            report.write_text(json.dumps({"identity": IDENTITY, "features": {
+                "feature": {"status": "passed", "case_id": "case", "cases": None,
+                             "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}]}
+            }}))
+            with self.assertRaisesRegex(ValueError, "cases must be a mapping"):
+                check_behavior({"feature"}, report, IDENTITY, root / "package", contract)
+            report.write_text(json.dumps({"identity": IDENTITY, "features": {
+                "feature": {"status": "passed", "case_id": "case", "cases": {"case": "bad"},
+                             "artifacts": [{"path": artifact.name, "sha256": sha256(artifact)}]}
+            }}))
+            check = check_behavior({"feature"}, report, IDENTITY, root / "package", contract)[0]
+            self.assertEqual(check["status"], "failed")
+            self.assertEqual(check["observed"]["invalid_cases"], ["case"])
 
     def test_model_adaption_spec_integrates_with_serving_cli_checks(self):
         spec = load_spec(ROOT / "scenarios/model-adaption/input_spec.yaml")
@@ -143,6 +167,44 @@ class ValidationTests(unittest.TestCase):
             "metrics_paths": paths,
         }}
         self.assertEqual(check_manifest(missing_types, ROOT)[0]["status"], "failed")
+
+    def test_json_metrics_reject_zero_latency_and_missing_required_counter_paths(self):
+        paths = {"prompt_tokens": "c.prompt", "generation_tokens": "c.generation",
+                 "ttft": "g.ttft", "tpot": "g.tpot"}
+        types = {"prompt_tokens": "counter", "generation_tokens": "counter",
+                 "ttft": "gauge", "tpot": "gauge"}
+        before = json.dumps({"c": {"prompt": 1, "generation": 1}})
+        after = json.dumps({"c": {"prompt": 2, "generation": 2},
+                            "g": {"ttft": 0, "tpot": 0}})
+        self.assertEqual(check_json_metric_deltas(before, after, paths, types)["status"], "failed")
+        self.assertEqual(check_json_metric_deltas(before, after, {
+            "generation_tokens": "c.generation", "ttft": "g.ttft", "tpot": "g.tpot"}, types)["status"], "failed")
+
+    def test_json_metrics_allow_first_emitted_gauge_and_require_tpot_for_multiple_tokens(self):
+        paths = {"prompt_tokens": "c.prompt", "generation_tokens": "c.generation",
+                 "ttft": "g.ttft", "tpot": "g.tpot"}
+        before = json.dumps({"c": {"prompt": 0, "generation": 0}})
+        one_token = json.dumps({"c": {"prompt": 3, "generation": 1},
+                                "g": {"ttft": 1.5, "tpot": None}})
+        many_tokens = json.dumps({"c": {"prompt": 3, "generation": 3},
+                                  "g": {"ttft": 1.5, "tpot": None}})
+        self.assertEqual(check_json_metric_deltas(before, one_token, paths)["status"], "passed")
+        one_token_zero_tpot = json.dumps({"c": {"prompt": 3, "generation": 1},
+                                          "g": {"ttft": 1.5, "tpot": 0}})
+        self.assertEqual(check_json_metric_deltas(before, one_token_zero_tpot, paths)["status"], "passed")
+        self.assertEqual(check_json_metric_deltas(before, many_tokens, paths)["status"], "failed")
+        nan_tpot = json.dumps({"c": {"prompt": 3, "generation": 3},
+                               "g": {"ttft": 1.5, "tpot": "NaN"}})
+        self.assertEqual(check_json_metric_deltas(before, nan_tpot, paths)["status"], "failed")
+
+    def test_json_manifest_validates_custom_paths_and_types(self):
+        paths = {"prompt_tokens": "c.prompt", "generation_tokens": "c.generation",
+                 "ttft": "g.ttft", "tpot": "g.tpot", "custom": "g..value"}
+        types = {"prompt_tokens": "counter", "generation_tokens": "counter",
+                 "ttft": "gauge", "tpot": "gauge", "custom": "gauge"}
+        manifest = {"schema": 1, "service": {"command": ["./run.sh"],
+                    "metrics_format": "json", "metrics_paths": paths, "metrics_types": types}}
+        self.assertEqual(check_manifest(manifest, ROOT)[0]["status"], "failed")
 
     def test_delivery_probe_selection_matches_json_metrics_reports(self):
         required = {"http", "sse", "ttft-tpot-observability"}

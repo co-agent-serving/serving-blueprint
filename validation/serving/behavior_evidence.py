@@ -37,7 +37,7 @@ def check_behavior(required, path, identity, service_root, contract=None):
         artifacts = verified_artifacts(entry["artifacts"], path, outside=service_root)
         expected_cases = (contract_features.get(feature) or {}).get("behavior_cases", ())
         cases = entry.get("cases", {})
-        if expected_cases and not isinstance(cases, dict):
+        if not isinstance(cases, dict):
             raise ValueError(f"{feature}: cases must be a mapping")
         missing_cases = [case for case in expected_cases if case not in cases]
         unexpected_cases = [case for case in cases if case not in expected_cases] if expected_cases else []
@@ -50,7 +50,7 @@ def check_behavior(required, path, identity, service_root, contract=None):
         invalid_cases = [case for case, case_status in cases.items()
                          if case_status not in ("passed", "failed", "inconclusive")]
         if invalid_cases:
-            raise ValueError(f"{feature}: invalid case status for {invalid_cases}")
+            status = "failed"
         if failed_cases:
             status = "failed"
         if (missing_cases or inconclusive_cases) and status == "passed":

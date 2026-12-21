@@ -53,7 +53,7 @@ effective_output = min(requested_output, server_output_cap)
 
 tokenize 和 chat template 完成后，必须先用 `input_tokens + requested_output` 检查模型上下文上限；超出上下文的请求不能因为服务 cap 较小而被静默接受。通过检查后，再将预算裁剪为 `effective_output`，并用裁剪后的值做 KV admission、调度和内部请求状态。
 
-`max_completion_tokens` 与兼容的 `max_tokens` 应映射到同一内部字段，并声明两者同时出现时的优先级。Qwen3.8 TP4 当前兼容策略优先使用 `max_completion_tokens`，忽略 legacy `max_tokens`；它不是拒绝请求的字段互斥规则。schema 层负责类型和正数校验；上下文检查必须基于格式化后的真实 token 数。工具调用、Thinking 和流式解析不能绕过这条预算链路。
+`max_completion_tokens` 与兼容的 `max_tokens` 应映射到同一内部字段，并在服务兼容合同中明确两者同时出现时的优先级或拒绝策略。该策略必须通过行为用例验证，不能由通用 API 层隐式决定。schema 层负责类型和正数校验；上下文检查必须基于格式化后的真实 token 数。工具调用、Thinking 和流式解析不能绕过这条预算链路。
 
 响应需要包含请求身份、选择结果、终止原因和可选 usage。模型名称属于服务路由信息，不能替代服务内部的模型版本身份。
 

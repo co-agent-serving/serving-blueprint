@@ -22,8 +22,6 @@ class ToolRequest:
 
 工具定义至少包含名称、描述和参数 Schema。工具名称必须在一次请求中唯一。服务应在入队前检查工具定义、工具选择策略和历史消息的引用关系。
 
-Qwen3.8 TP4 的本地 API 适配还规范化 thinking 参数：`reasoning_effort=none` 在未显式设置 `enable_thinking` 时关闭 thinking，`high` 映射为后端支持的 `xhigh`。如果客户端同时显式设置 `enable_thinking=true`，服务必须把冲突优先级写入兼容合同并单独测试，不能仅依赖字段 schema。
-
 协议字段和执行能力需要分开处理。客户端携带的未知元数据可以被忽略，服务明确声明不支持的功能需要返回稳定的业务错误，JSON 类型或结构错误需要保留请求校验错误。错误类别不能依赖具体 Pydantic 或 Web 框架版本。
 
 ## 工具历史
@@ -46,7 +44,7 @@ user request
 - 工具参数必须是合法 JSON 对象。
 - assistant 工具调用的 `content` 可以为空，但普通消息需要有可渲染文本。
 
-严格服务应拒绝缺少结果的 assistant `tool_calls`。Qwen3.8 TP4 的本地兼容策略会在模板化前丢弃未完成的 assistant `tool_calls`，不伪造 `role=tool` 结果；该宽松策略需要记录丢弃计数，并通过历史重放和普通请求回归确认不会掩盖客户端状态错误。
+严格服务应拒绝缺少结果的 assistant `tool_calls`。如果某个模型适配选择宽松地丢弃未完成的 assistant `tool_calls`，必须在模型特定兼容合同中声明，记录丢弃计数，并通过历史重放和普通请求回归确认不会掩盖客户端状态错误。
 
 工具结果回传后，模型输入需要重新套用同一 tokenizer、chat template、工具定义和命名空间规则。服务不能只把工具结果拼接到普通文本后面。
 

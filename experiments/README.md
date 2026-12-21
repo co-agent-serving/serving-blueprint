@@ -18,6 +18,7 @@
 | TP4 并发提升后出现排队、容量或算子错误 | [TP4 并发、编译 batch 和容量边界](serving/tp4-concurrency-and-capacity.md) |
 | Qwen3.8-27B TP4 启动和环境复现问题 | [Qwen3.8-27B TP4 部署环境复现](serving/qwen38-tp4-deployment.md) |
 | Chat 请求输出预算、上下文拒绝和服务 cap 行为不一致 | [Chat 输出预算与上下文边界](serving/chat-output-budget-and-context.md) |
+| Qwen3.8 TP4 thinking 和工具历史兼容策略 | [Qwen3.8 API 兼容边界](serving/qwen38-api-compatibility.md) |
 
 ## Kernel
 

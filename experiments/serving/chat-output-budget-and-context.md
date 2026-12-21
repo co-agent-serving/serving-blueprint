@@ -17,13 +17,9 @@ effective_output = min(requested_output, server_output_cap)
 
 ## PR #15 证据
 
-Qwen3.8-27B PR #15（合并提交 `de31429`，实现提交 `9baeec7`）将 Chat 输出字段的 schema 上限从固定 `MAX_OUTPUT_TOKENS` 改为正数校验，把服务 cap 作为显式参数贯穿 API、router、engine 和 scheduler。scheduler 在裁剪前检查完整请求预算，之后才使用 cap 进行 admission。
+`co-agent-serving/Qwen3.8-27B` PR #15（合并提交 `de31429`，实现提交 `9baeec7`）将 Chat 输出字段的 schema 上限从固定 `MAX_OUTPUT_TOKENS` 改为正数校验，把服务 cap 作为显式参数贯穿 API、router、engine 和 scheduler。scheduler 在裁剪前检查完整请求预算，之后才使用 cap 进行 admission。
 
 回归覆盖：请求预算等于 cap、超过 cap 但仍在 context 内、流式和非流式 Chat，以及刚好超过 context 时返回 400。`max_completion_tokens` 与 legacy `max_tokens` 同时出现时，当前实现优先前者而不是返回互斥字段错误。该行为证据绑定 Qwen3.8-27B 的 tokenizer、context 和 runtime，迁移到其他服务时必须重新验证。
-
-## 本地 API 兼容修改
-
-`/home/zhaomin/qwen3.8/Qwen3.8-27B` 工作树的未提交修改还覆盖 `reasoning_effort=none`、`high -> xhigh` 和孤立 assistant `tool_calls` 的宽松模板处理。它们属于 Qwen3.8 特有兼容策略，不应当作为通用服务行为；需要单独验证 thinking 状态、规范化结果、丢弃计数和普通请求回归。
 
 ## 证据边界
 

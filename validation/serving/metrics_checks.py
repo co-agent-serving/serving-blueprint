@@ -162,14 +162,20 @@ def check_json_metric_deltas(
     metric_types = metric_types or REQUIRED_JSON_METRIC_TYPES
     counters = {name for name, metric_type in metric_types.items()
                 if metric_type == "counter"}
+    gauges = {name for name, metric_type in metric_types.items()
+              if metric_type == "gauge"}
     missing = []
     changed = {}
     after_values = {}
+    required_counters = [name for name, metric_type in REQUIRED_JSON_METRIC_TYPES.items()
+                         if metric_type == "counter"]
+    missing.extend(name for name in required_counters if name not in paths)
     for name, path in paths.items():
         before_value = _json_metric_value(before_document, path)
         after_value = _json_metric_value(after_document, path)
-        if (not _json_metric_has_path(before_document, path) or
-                not _json_metric_has_path(after_document, path)):
+        before_present = _json_metric_has_path(before_document, path)
+        after_present = _json_metric_has_path(after_document, path)
+        if not after_present or (name in counters and not before_present):
             missing.append(name)
             continue
         if name in counters:
@@ -179,19 +185,25 @@ def check_json_metric_deltas(
                 missing.append(name)
                 continue
             changed[name] = after_value - before_value
-        else:
+            if changed[name] <= 0:
+                missing.append(name)
+        elif name in gauges:
             after_values[name] = after_value
-            changed[name] = True
-
-    required_counters = [name for name in counters if name in paths and changed.get(name, 0) <= 0]
-    missing.extend(required_counters)
+            if (type(after_value) not in (int, float) or
+                    not math.isfinite(after_value) or after_value < 0):
+                if not (name == "tpot" and after_value is None):
+                    missing.append(name)
+            changed[name] = after_value
+        else:
+            missing.append(name)
     ttft = after_values.get("ttft")
-    if type(ttft) not in (int, float) or not math.isfinite(ttft) or ttft < 0:
+    if type(ttft) not in (int, float) or not math.isfinite(ttft) or ttft <= 0:
         missing.append("ttft")
     generation_delta = changed.get("generation_tokens", 0)
     tpot = after_values.get("tpot")
     if tpot is not None and (
-            type(tpot) not in (int, float) or not math.isfinite(tpot) or tpot < 0):
+            type(tpot) not in (int, float) or not math.isfinite(tpot) or
+            (generation_delta > 1 and tpot <= 0)):
         missing.append("tpot")
     elif generation_delta > 1 and tpot is None:
         missing.append("tpot")

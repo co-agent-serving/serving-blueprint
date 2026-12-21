@@ -132,10 +132,15 @@ def check_manifest(manifest: dict[str, Any], service_root: Path) -> list[dict[st
         if wrong_types:
             return [result("manifest.metrics_types", "service-manifest", "failed",
                             error=f"JSON metrics have incompatible semantic types: {wrong_types}")]
-        if any(not isinstance(name, str) or not isinstance(path, str) or not path
+        if set(paths) != set(metric_types):
+            return [result("manifest.metrics_types", "service-manifest", "failed",
+                            error="service.metrics_paths and metrics_types must declare the same names")]
+        path_re = re.compile(r"^[^.]+(?:\.[^.]+)*$")
+        if any(not isinstance(name, str) or not name or not isinstance(path, str) or
+               not path or not path_re.fullmatch(path)
                for name, path in paths.items()):
             return [result("manifest.metrics_paths", "service-manifest", "failed",
-                            error="service.metrics_paths must map names to nonempty paths")]
+                            error="service.metrics_paths must map names to nonempty dot paths")]
     return [result(
         "manifest.command",
         "service-manifest",
