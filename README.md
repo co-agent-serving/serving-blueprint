@@ -23,7 +23,7 @@ export TASK_INPUT="$PWD/../task-input.yaml"
 - `scenarios/` 按任务目标提供场景说明、`input_spec.yaml`、`goal.md` 与具体 `workflow.md`。
 - `diagnostics/` 把现象转换为可验证的瓶颈假设。
 - `domains/` 保存通用 serving 设计、PyPTO 执行设计和模型架构知识。
-- `skills/` 保存 PyPTO serving 与 kernel 优化的操作技能。
+- `skills/` 保存 PyPTO serving 与 kernel 优化的操作技能；其中 [pypto-simulator](skills/pypto-simulator/SKILL.md) 用于从任意现有或新接入的 pypto-serving 模型构建、验证和运行 sleep/v10 timewarp simulator。该 simulator skill 当前为初版，已固定主要工作流和 timewarp 技术路线，但尚未经过充分的模型、拓扑和硬件验证。
 - 外部引擎源码和其他只读参考实现由任务输入指定的外部路径提供，Blueprint 只保存引用约定。
 - `validation/` 保存正确性、性能、profiling 和交付检查，Serving Benchmark 资料位于 `validation/performance/serving-benchmark/`。
 - `scripts/` 保存全仓库共享的证据摘要、trace 处理和渲染辅助脚本。
