@@ -1,0 +1,92 @@
+# Shared serving validation contract.
+# Single source of truth consumed by validation/serving/.
+schema: 1
+
+required_cli_flags:
+  - --max-num-batched-tokens
+  - --max-num-seqs
+  - --max-model-len
+
+feature_cli_flags:
+  chunked-prefill:
+    - --long-prefill-token-threshold
+
+parallel_cli_flags:
+  tp: [--tensor-parallel-size, --tp]
+  dp: [--data-parallel-size, --dp]
+  ep: [--expert-parallel-size, --ep]
+
+metrics:
+  running:
+    - num_requests_running
+    - running
+  waiting:
+    - num_requests_waiting
+    - waiting
+  prompt_tokens:
+    - prompt_tokens
+    - processed_prompt_tokens
+  generation_tokens:
+    - generation_tokens
+  ttft:
+    - time_to_first_token_seconds
+    - ttft
+  itl:
+    - inter_token_latency_seconds
+    - itl
+  tpot:
+    - request_time_per_output_token_seconds
+    - tpot
+  e2e:
+    - request_latency_seconds
+    - e2e_request_latency_seconds
+    - e2e
+
+features:
+  http:
+    checks: [health, models, chat_completion]
+  sse:
+    checks: [streaming_chat_completion]
+  ttft-tpot-observability:
+    checks: [metrics_endpoint, metric_deltas]
+  continuous-batching:
+    profile_events: [batch]
+  mixed-prefill-decode:
+    profile_events: [mixed]
+  chunked-prefill:
+    profile_events: [prefill_chunk]
+  asynchronous-scheduling:
+    profile_events: [async_step]
+  prefix-caching:
+    checks: [repeated_prefix]
+    profile_events: [prefix_hit]
+  kv-cache-management:
+    profile_events: [state_allocate, state_reclaim]
+  speculative-decoding:
+    profile_events: [draft, verify, accepted]
+  tool-calling:
+    behavior_cases:
+      - non_stream_tool_call
+      - stream_tool_call
+      - tool_result_continuation
+      - multi_round_tool_call
+      - multiple_tool_calls
+      - truncated_tool_call
+      - invalid_tool_output
+      - tool_execution_timeout
+      - cancellation_recovery
+      - post_tool_plain_request
+  chat-output-budget:
+    behavior_cases:
+      - chat_output_budget_context
+  protocol-compatibility:
+    behavior_cases:
+      - unknown_extension_fields
+      - unsupported_field_values
+      - legacy_budget_precedence
+  prefix-cache-metrics:
+    behavior_cases:
+      - cold_prefix
+      - warm_prefix
+      - namespace_isolation
+      - token_hit_rate
